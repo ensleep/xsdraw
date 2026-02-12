@@ -50,10 +50,22 @@ export interface ExcalidrawProps {
   }) => void;
 
   // UI 渲染
-  renderTopLeftUI?: (isMobile: boolean, appState: UIAppState) => JSX.Element | null;
-  renderTopRightUI?: (isMobile: boolean, appState: UIAppState) => JSX.Element | null;
-  renderCustomStats?: (elements: readonly NonDeletedExcalidrawElement[], appState: UIAppState) => JSX.Element;
-  renderEmbeddable?: (element: NonDeleted<ExcalidrawEmbeddableElement>, appState: AppState) => JSX.Element | null;
+  renderTopLeftUI?: (
+    isMobile: boolean,
+    appState: UIAppState,
+  ) => JSX.Element | null;
+  renderTopRightUI?: (
+    isMobile: boolean,
+    appState: UIAppState,
+  ) => JSX.Element | null;
+  renderCustomStats?: (
+    elements: readonly NonDeletedExcalidrawElement[],
+    appState: UIAppState,
+  ) => JSX.Element;
+  renderEmbeddable?: (
+    element: NonDeleted<ExcalidrawEmbeddableElement>,
+    appState: AppState,
+  ) => JSX.Element | null;
 
   // 模式设置
   viewModeEnabled?: boolean;
@@ -79,21 +91,38 @@ export interface ExcalidrawProps {
 
   // 链接处理
   generateLinkForSelection?: (id: string, type: "element" | "group") => string;
-  onLinkOpen?: (element: NonDeletedExcalidrawElement, event: CustomEvent) => void;
+  onLinkOpen?: (
+    element: NonDeletedExcalidrawElement,
+    event: CustomEvent,
+  ) => void;
 
   // 事件回调
-  onPaste?: (data: ClipboardData, event: ClipboardEvent | null) => Promise<boolean> | boolean;
+  onPaste?: (
+    data: ClipboardData,
+    event: ClipboardEvent | null,
+  ) => Promise<boolean> | boolean;
   onDuplicate?: (
     nextElements: readonly ExcalidrawElement[],
     prevElements: readonly ExcalidrawElement[],
   ) => ExcalidrawElement[] | void;
-  onPointerDown?: (activeTool: AppState["activeTool"], pointerDownState: PointerDownState) => void;
-  onPointerUp?: (activeTool: AppState["activeTool"], pointerDownState: PointerDownState) => void;
+  onPointerDown?: (
+    activeTool: AppState["activeTool"],
+    pointerDownState: PointerDownState,
+  ) => void;
+  onPointerUp?: (
+    activeTool: AppState["activeTool"],
+    pointerDownState: PointerDownState,
+  ) => void;
   onScrollChange?: (scrollX: number, scrollY: number, zoom: Zoom) => void;
   onUserFollow?: (payload: OnUserFollowedPayload) => void;
 
   // 其他
-  validateEmbeddable?: boolean | string[] | RegExp | RegExp[] | ((link: string) => boolean | undefined);
+  validateEmbeddable?:
+    | boolean
+    | string[]
+    | RegExp
+    | RegExp[]
+    | ((link: string) => boolean | undefined);
   aiEnabled?: boolean;
   showDeprecatedFonts?: boolean;
   renderScrollbars?: boolean;
@@ -127,7 +156,10 @@ export interface ExcalidrawImperativeAPI {
   /**
    * 修改单个元素
    */
-  mutateElement: (element: ExcalidrawElement, updates: Partial<ExcalidrawElement>) => void;
+  mutateElement: (
+    element: ExcalidrawElement,
+    updates: Partial<ExcalidrawElement>,
+  ) => void;
 
   /**
    * 重置场景
@@ -178,7 +210,7 @@ export interface ExcalidrawImperativeAPI {
       animate?: boolean;
       duration?: number;
       canvasOffsets?: Offsets;
-    }
+    },
   ) => void;
 
   // ========== 历史操作 ==========
@@ -192,7 +224,9 @@ export interface ExcalidrawImperativeAPI {
   /**
    * 设置当前工具
    */
-  setActiveTool: (tool: { type: ToolType } | { type: "custom"; customType: string }) => void;
+  setActiveTool: (
+    tool: { type: ToolType } | { type: "custom"; customType: string },
+  ) => void;
 
   /**
    * 设置光标样式
@@ -240,7 +274,9 @@ export interface ExcalidrawImperativeAPI {
   /**
    * 显示 Toast 消息
    */
-  setToast: (toast: { message: string; closable?: boolean; duration?: number } | null) => void;
+  setToast: (
+    toast: { message: string; closable?: boolean; duration?: number } | null,
+  ) => void;
 
   // ========== 文件操作 ==========
 
@@ -270,27 +306,39 @@ export interface ExcalidrawImperativeAPI {
   // ========== 事件订阅 ==========
 
   onChange: (
-    callback: (elements: readonly ExcalidrawElement[], appState: AppState, files: BinaryFiles) => void
+    callback: (
+      elements: readonly ExcalidrawElement[],
+      appState: AppState,
+      files: BinaryFiles,
+    ) => void,
   ) => UnsubscribeCallback;
 
   onIncrement: (
-    callback: (event: DurableIncrement | EphemeralIncrement) => void
+    callback: (event: DurableIncrement | EphemeralIncrement) => void,
   ) => UnsubscribeCallback;
 
   onPointerDown: (
-    callback: (activeTool: AppState["activeTool"], pointerDownState: PointerDownState, event: React.PointerEvent) => void
+    callback: (
+      activeTool: AppState["activeTool"],
+      pointerDownState: PointerDownState,
+      event: React.PointerEvent,
+    ) => void,
   ) => UnsubscribeCallback;
 
   onPointerUp: (
-    callback: (activeTool: AppState["activeTool"], pointerDownState: PointerDownState, event: PointerEvent) => void
+    callback: (
+      activeTool: AppState["activeTool"],
+      pointerDownState: PointerDownState,
+      event: PointerEvent,
+    ) => void,
   ) => UnsubscribeCallback;
 
   onScrollChange: (
-    callback: (scrollX: number, scrollY: number, zoom: Zoom) => void
+    callback: (scrollX: number, scrollY: number, zoom: Zoom) => void,
   ) => UnsubscribeCallback;
 
   onUserFollow: (
-    callback: (payload: OnUserFollowedPayload) => void
+    callback: (payload: OnUserFollowedPayload) => void,
   ) => UnsubscribeCallback;
 }
 ```
@@ -426,16 +474,16 @@ export const convertToExcalidrawElements = (
 
 **支持的元素类型：**
 
-| 类型 | 描述 |
-|------|------|
-| `rectangle` | 矩形 |
-| `ellipse` | 椭圆 |
-| `diamond` | 菱形 |
-| `arrow` | 箭头 |
-| `line` | 线条 |
-| `text` | 文本 |
-| `image` | 图片 |
-| `frame` | 框架 |
+| 类型         | 描述     |
+| ------------ | -------- |
+| `rectangle`  | 矩形     |
+| `ellipse`    | 椭圆     |
+| `diamond`    | 菱形     |
+| `arrow`      | 箭头     |
+| `line`       | 线条     |
+| `text`       | 文本     |
+| `image`      | 图片     |
+| `frame`      | 框架     |
 | `magicframe` | 魔法框架 |
 
 **使用示例：**
@@ -443,19 +491,22 @@ export const convertToExcalidrawElements = (
 ```javascript
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 
-const elements = convertToExcalidrawElements([
-  { type: "rectangle", x: 100, y: 100, width: 200, height: 100 },
-  { type: "text", x: 150, y: 150, text: "Hello World" },
-  {
-    type: "arrow",
-    x: 300,
-    y: 150,
-    width: 100,
-    height: 50,
-    start: { id: "rect-1" },
-    end: { id: "rect-2" },
-  },
-], { regenerateIds: true });
+const elements = convertToExcalidrawElements(
+  [
+    { type: "rectangle", x: 100, y: 100, width: 200, height: 100 },
+    { type: "text", x: 150, y: 150, text: "Hello World" },
+    {
+      type: "arrow",
+      x: 300,
+      y: 150,
+      width: 100,
+      height: 50,
+      start: { id: "rect-1" },
+      end: { id: "rect-2" },
+    },
+  ],
+  { regenerateIds: true },
+);
 
 // 添加到画布
 excalidrawAPI.updateScene({
@@ -679,73 +730,78 @@ export interface Action<TData = any> {
   keywords?: string[];
   icon?: React.ReactNode | ((appState, elements) => React.ReactNode);
   PanelComponent?: React.FC<PanelComponentProps>;
-  perform: (elements, appState, formData, app) => ActionResult | Promise<ActionResult>;
+  perform: (
+    elements,
+    appState,
+    formData,
+    app,
+  ) => ActionResult | Promise<ActionResult>;
   keyPriority?: number;
   keyTest?: (event, appState, elements, app) => boolean;
   predicate?: (elements, appState, appProps, app) => boolean;
   checked?: (appState) => boolean;
-  trackEvent?: false | { category: string; action?: string; };
+  trackEvent?: false | { category: string; action?: string };
   viewMode?: boolean;
 }
 ```
 
 ### 已导出的 Actions
 
-| Action | 描述 |
-|--------|------|
-| `actionDeleteSelected` | 删除选中元素 |
-| `actionBringForward` | 上移一层 |
-| `actionBringToFront` | 移到最前 |
-| `actionSendBackward` | 下移一层 |
-| `actionSendToBack` | 移到最后 |
-| `actionSelectAll` | 全选 |
-| `actionDuplicateSelection` | 复制选中 |
-| `actionChangeStrokeColor` | 修改描边颜色 |
-| `actionChangeBackgroundColor` | 修改背景颜色 |
-| `actionChangeStrokeWidth` | 修改描边宽度 |
-| `actionChangeFillStyle` | 修改填充样式 |
-| `actionChangeSloppiness` | 修改粗糙度 |
-| `actionChangeOpacity` | 修改透明度 |
-| `actionChangeFontSize` | 修改字体大小 |
-| `actionChangeFontFamily` | 修改字体 |
-| `actionChangeTextAlign` | 修改文本对齐 |
-| `actionChangeVerticalAlign` | 修改垂直对齐 |
-| `actionChangeArrowProperties` | 修改箭头属性 |
+| Action                            | 描述           |
+| --------------------------------- | -------------- |
+| `actionDeleteSelected`            | 删除选中元素   |
+| `actionBringForward`              | 上移一层       |
+| `actionBringToFront`              | 移到最前       |
+| `actionSendBackward`              | 下移一层       |
+| `actionSendToBack`                | 移到最后       |
+| `actionSelectAll`                 | 全选           |
+| `actionDuplicateSelection`        | 复制选中       |
+| `actionChangeStrokeColor`         | 修改描边颜色   |
+| `actionChangeBackgroundColor`     | 修改背景颜色   |
+| `actionChangeStrokeWidth`         | 修改描边宽度   |
+| `actionChangeFillStyle`           | 修改填充样式   |
+| `actionChangeSloppiness`          | 修改粗糙度     |
+| `actionChangeOpacity`             | 修改透明度     |
+| `actionChangeFontSize`            | 修改字体大小   |
+| `actionChangeFontFamily`          | 修改字体       |
+| `actionChangeTextAlign`           | 修改文本对齐   |
+| `actionChangeVerticalAlign`       | 修改垂直对齐   |
+| `actionChangeArrowProperties`     | 修改箭头属性   |
 | `actionChangeViewBackgroundColor` | 修改画布背景色 |
-| `actionClearCanvas` | 清空画布 |
-| `actionZoomIn` | 放大 |
-| `actionZoomOut` | 缩小 |
-| `actionResetZoom` | 重置缩放 |
-| `actionZoomToFit` | 适应画布 |
-| `actionToggleTheme` | 切换主题 |
-| `actionGroup` | 组合 |
-| `actionUngroup` | 取消组合 |
-| `actionAlignTop` | 顶部对齐 |
-| `actionAlignBottom` | 底部对齐 |
-| `actionAlignLeft` | 左对齐 |
-| `actionAlignRight` | 右对齐 |
-| `actionAlignVerticallyCentered` | 垂直居中 |
-| `actionAlignHorizontallyCentered` | 水平居中 |
-| `distributeHorizontally` | 水平分布 |
-| `distributeVertically` | 垂直分布 |
-| `actionFlipHorizontal` | 水平翻转 |
-| `actionFlipVertical` | 垂直翻转 |
-| `actionCopy` | 复制 |
-| `actionCut` | 剪切 |
-| `actionCopyAsPng` | 复制为 PNG |
-| `actionCopyAsSvg` | 复制为 SVG |
-| `copyText` | 复制文本 |
-| `actionToggleGridMode` | 切换网格模式 |
-| `actionToggleZenMode` | 切换禅模式 |
-| `actionToggleObjectsSnapMode` | 切换对象吸附 |
-| `actionToggleStats` | 切换统计 |
-| `actionUnbindText` | 解绑文本 |
-| `actionBindText` | 绑定文本 |
-| `actionLink` | 链接 |
-| `actionToggleElementLock` | 切换元素锁定 |
-| `actionToggleLinearEditor` | 切换线性编辑器 |
-| `actionToggleSearchMenu` | 切换搜索菜单 |
-| `actionToggleCropEditor` | 切换裁剪编辑器 |
+| `actionClearCanvas`               | 清空画布       |
+| `actionZoomIn`                    | 放大           |
+| `actionZoomOut`                   | 缩小           |
+| `actionResetZoom`                 | 重置缩放       |
+| `actionZoomToFit`                 | 适应画布       |
+| `actionToggleTheme`               | 切换主题       |
+| `actionGroup`                     | 组合           |
+| `actionUngroup`                   | 取消组合       |
+| `actionAlignTop`                  | 顶部对齐       |
+| `actionAlignBottom`               | 底部对齐       |
+| `actionAlignLeft`                 | 左对齐         |
+| `actionAlignRight`                | 右对齐         |
+| `actionAlignVerticallyCentered`   | 垂直居中       |
+| `actionAlignHorizontallyCentered` | 水平居中       |
+| `distributeHorizontally`          | 水平分布       |
+| `distributeVertically`            | 垂直分布       |
+| `actionFlipHorizontal`            | 水平翻转       |
+| `actionFlipVertical`              | 垂直翻转       |
+| `actionCopy`                      | 复制           |
+| `actionCut`                       | 剪切           |
+| `actionCopyAsPng`                 | 复制为 PNG     |
+| `actionCopyAsSvg`                 | 复制为 SVG     |
+| `copyText`                        | 复制文本       |
+| `actionToggleGridMode`            | 切换网格模式   |
+| `actionToggleZenMode`             | 切换禅模式     |
+| `actionToggleObjectsSnapMode`     | 切换对象吸附   |
+| `actionToggleStats`               | 切换统计       |
+| `actionUnbindText`                | 解绑文本       |
+| `actionBindText`                  | 绑定文本       |
+| `actionLink`                      | 链接           |
+| `actionToggleElementLock`         | 切换元素锁定   |
+| `actionToggleLinearEditor`        | 切换线性编辑器 |
+| `actionToggleSearchMenu`          | 切换搜索菜单   |
+| `actionToggleCropEditor`          | 切换裁剪编辑器 |
 
 ---
 
@@ -950,7 +1006,11 @@ document.body.appendChild(svg);
 ### 11.4 加载场景
 
 ```javascript
-import { loadFromBlob, restoreElements, restoreAppState } from "@excalidraw/excalidraw";
+import {
+  loadFromBlob,
+  restoreElements,
+  restoreAppState,
+} from "@excalidraw/excalidraw";
 
 // 从文件加载
 const file = await loadFromBlob(blob, null, null);
@@ -976,7 +1036,7 @@ excalidrawAPI.updateScene({
 ```javascript
 // 获取当前元素
 const elements = excalidrawAPI.getSceneElements();
-const element = elements.find(el => el.id === "element-id");
+const element = elements.find((el) => el.id === "element-id");
 
 if (element) {
   // 创建更新后的元素
@@ -988,7 +1048,9 @@ if (element) {
 
   // 更新场景
   excalidrawAPI.updateScene({
-    elements: elements.map(el => el.id === element.id ? updatedElement : el),
+    elements: elements.map((el) =>
+      el.id === element.id ? updatedElement : el,
+    ),
   });
 }
 ```
@@ -1000,13 +1062,13 @@ const elements = excalidrawAPI.getSceneElements();
 
 // 删除指定元素
 excalidrawAPI.updateScene({
-  elements: elements.filter(el => el.id !== "element-to-delete"),
+  elements: elements.filter((el) => el.id !== "element-to-delete"),
 });
 
 // 删除所有选中元素
 const selectedIds = Object.keys(excalidrawAPI.getAppState().selectedElementIds);
 excalidrawAPI.updateScene({
-  elements: elements.filter(el => !selectedIds.includes(el.id)),
+  elements: elements.filter((el) => !selectedIds.includes(el.id)),
 });
 ```
 
@@ -1091,7 +1153,11 @@ export { Stats } from "./components/Stats";
 export { DefaultSidebar } from "./components/DefaultSidebar";
 
 // TDD 对话框
-export { TTDDialog, TTDDialogTrigger, TTDStreamFetch } from "./components/TTDDialog";
+export {
+  TTDDialog,
+  TTDDialogTrigger,
+  TTDStreamFetch,
+} from "./components/TTDDialog";
 
 // 命令面板
 export { CommandPalette } from "./components/CommandPalette/CommandPalette";
@@ -1102,5 +1168,4 @@ export { DiagramToCodePlugin } from "./components/DiagramToCodePlugin";
 
 ---
 
-> 文档生成时间: 2026-02-12
-> 项目版本: @excalidraw/excalidraw 0.18.0
+> 文档生成时间: 2026-02-12 项目版本: @excalidraw/excalidraw 0.18.0

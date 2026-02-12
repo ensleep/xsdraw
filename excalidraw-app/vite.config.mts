@@ -14,7 +14,9 @@ export default defineConfig(({ mode }) => {
   // https://vitejs.dev/config/
   return {
     server: {
-      port: Number(envVars.VITE_APP_PORT || 3000),
+      port: Number(process.env.VITE_APP_PORT || envVars.VITE_APP_PORT || 3001),
+      // 严格端口模式：如果端口被占用则报错（由启动脚本确保端口可用）
+      strictPort: true,
       // open the browser
       open: true,
     },

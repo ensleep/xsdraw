@@ -1,124 +1,325 @@
-<a href="https://excalidraw.com/" target="_blank" rel="noopener">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" alt="Excalidraw" srcset="https://excalidraw.nyc3.cdn.digitaloceanspaces.com/github/excalidraw_github_cover_2_dark.png" />
-    <img alt="Excalidraw" src="https://excalidraw.nyc3.cdn.digitaloceanspaces.com/github/excalidraw_github_cover_2.png" />
-  </picture>
-</a>
+# XSDraw
 
-<h4 align="center">
-  <a href="https://excalidraw.com">Excalidraw Editor</a> |
-  <a href="https://plus.excalidraw.com/blog">Blog</a> |
-  <a href="https://docs.excalidraw.com">Documentation</a> |
-  <a href="https://plus.excalidraw.com">Excalidraw+</a>
-</h4>
+**基于 Excalidraw 的 AI 可控画布 - 让 AI 助手直接操作画布内容**
 
-<div align="center">
-  <h2>
-    An open source virtual hand-drawn style whiteboard. </br>
-    Collaborative and end-to-end encrypted. </br>
-  <br />
-  </h2>
-</div>
+通过 MCP (Model Context Protocol) 协议，让 AI 助手（Cherry Studio、Claude Desktop 等）能够直接在 Excalidraw 画布上生成架构图、流程图和 Mermaid 图表。
 
-<br />
-<p align="center">
-  <a href="https://github.com/excalidraw/excalidraw/blob/master/LICENSE">
-    <img alt="Excalidraw is released under the MIT license." src="https://img.shields.io/badge/license-MIT-blue.svg"  /></a>
-  <a href="https://www.npmjs.com/package/@excalidraw/excalidraw">
-    <img alt="npm downloads/month" src="https://img.shields.io/npm/dm/@excalidraw/excalidraw"  /></a>
-  <a href="https://docs.excalidraw.com/docs/introduction/contributing">
-    <img alt="PRs welcome!" src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat"  /></a>
-  <a href="https://discord.gg/UexuTaE">
-    <img alt="Chat on Discord" src="https://img.shields.io/discord/723672430744174682?color=738ad6&label=Chat%20on%20Discord&logo=discord&logoColor=ffffff&widge=false"/></a>
-  <a href="https://deepwiki.com/excalidraw/excalidraw">
-    <img alt="Ask DeepWiki" src="https://deepwiki.com/badge.svg" /></a>
-  <a href="https://twitter.com/excalidraw">
-    <img alt="Follow Excalidraw on Twitter" src="https://img.shields.io/twitter/follow/excalidraw.svg?label=follow+@excalidraw&style=social&logo=twitter"/></a>
-</p>
+---
 
-<div align="center">
-  <figure>
-    <a href="https://excalidraw.com" target="_blank" rel="noopener">
-      <img src="https://excalidraw.nyc3.cdn.digitaloceanspaces.com/github%2Fproduct_showcase.png" alt="Product showcase" />
-    </a>
-    <figcaption>
-      <p align="center">
-        Create beautiful hand-drawn like diagrams, wireframes, or whatever you like.
-      </p>
-    </figcaption>
-  </figure>
-</div>
+## ✨ 功能特点
 
-## Features
+- **AI 可控**：通过 MCP 协议，AI 助手可以创建、修改、删除画布元素
+- **模型无关**：支持任何兼容 MCP 的 AI 模型（GLM-5、Claude、GPT 等）
+- **客户端兼容**：支持 Cherry Studio、Claude Desktop 等 MCP 客户端
+- **Mermaid 支持**：直接从 Mermaid 语法生成流程图、架构图
+- **实时同步**：前端画布与后端状态实时同步
+- **丰富的工具集**：17 个 MCP 工具覆盖创建、读取、修改、布局等操作
+- **双模式支持**：支持 Stdio 和 Streamable HTTP 两种 MCP 模式
 
-The Excalidraw editor (npm package) supports:
+---
 
-- 💯&nbsp;Free & open-source.
-- 🎨&nbsp;Infinite, canvas-based whiteboard.
-- ✍️&nbsp;Hand-drawn like style.
-- 🌓&nbsp;Dark mode.
-- 🏗️&nbsp;Customizable.
-- 📷&nbsp;Image support.
-- 😀&nbsp;Shape libraries support.
-- 🌐&nbsp;Localization (i18n) support.
-- 🖼️&nbsp;Export to PNG, SVG & clipboard.
-- 💾&nbsp;Open format - export drawings as an `.excalidraw` json file.
-- ⚒️&nbsp;Wide range of tools - rectangle, circle, diamond, arrow, line, free-draw, eraser...
-- ➡️&nbsp;Arrow-binding & labeled arrows.
-- 🔙&nbsp;Undo / Redo.
-- 🔍&nbsp;Zoom and panning support.
+## 🚀 快速开始
 
-## Excalidraw.com
+### 环境要求
 
-The app hosted at [excalidraw.com](https://excalidraw.com) is a minimal showcase of what you can build with Excalidraw. Its [source code](https://github.com/excalidraw/excalidraw/tree/master/excalidraw-app) is part of this repository as well, and the app features:
+- Node.js 18+
+- Python 3.11+
+- Yarn
 
-- 📡&nbsp;PWA support (works offline).
-- 🤼&nbsp;Real-time collaboration.
-- 🔒&nbsp;End-to-end encryption.
-- 💾&nbsp;Local-first support (autosaves to the browser).
-- 🔗&nbsp;Shareable links (export to a readonly link you can share with others).
-
-We'll be adding these features as drop-in plugins for the npm package in the future.
-
-## Quick start
-
-**Note:** following instructions are for installing the Excalidraw [npm package](https://www.npmjs.com/package/@excalidraw/excalidraw) when integrating Excalidraw into your own app. To run the repository locally for development, please refer to our [Development Guide](https://docs.excalidraw.com/docs/introduction/development).
-
-Use `npm` or `yarn` to install the package.
+### 安装依赖
 
 ```bash
-npm install react react-dom @excalidraw/excalidraw
-# or
-yarn add react react-dom @excalidraw/excalidraw
+# 安装前端依赖
+yarn install
+
+# 安装后端依赖
+cd server
+pip install -r requirements.txt
 ```
 
-Check out our [documentation](https://docs.excalidraw.com/docs/@excalidraw/excalidraw/installation) for more details!
+### 启动服务
 
-## Contributing
+#### 方式 1：一键启动（推荐）
 
-- Missing something or found a bug? [Report here](https://github.com/excalidraw/excalidraw/issues).
-- Want to contribute? Check out our [contribution guide](https://docs.excalidraw.com/docs/introduction/contributing) or let us know on [Discord](https://discord.gg/UexuTaE).
-- Want to help with translations? See the [translation guide](https://docs.excalidraw.com/docs/introduction/contributing#translating).
+```bash
+./start_mcp.sh
+```
 
-## Integrations
+#### 方式 2：分别启动
 
-- [VScode extension](https://marketplace.visualstudio.com/items?itemName=pomdtr.excalidraw-editor)
-- [npm package](https://www.npmjs.com/package/@excalidraw/excalidraw)
+```bash
+# 终端 1：启动后端 MCP 服务器
+cd server
+python3.11 mcp_server.py
 
-## Who's integrating Excalidraw
+# 终端 2：启动前端画布
+yarn start
+```
 
-[Google Cloud](https://googlecloudcheatsheet.withgoogle.com/architecture) • [Meta](https://meta.com/) • [CodeSandbox](https://codesandbox.io/) • [Obsidian Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin) • [Replit](https://replit.com/) • [Slite](https://slite.com/) • [Notion](https://notion.so/) • [HackerRank](https://www.hackerrank.com/) • and many others
+### 停止服务
 
-## Sponsors & support
+```bash
+./stop_mcp.sh
+```
 
-If you like the project, you can become a sponsor at [Open Collective](https://opencollective.com/excalidraw) or use [Excalidraw+](https://plus.excalidraw.com/).
+---
 
-## Thank you for supporting Excalidraw
+## 🌐 服务地址
 
-[<img src="https://opencollective.com/excalidraw/tiers/sponsors/0/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/0/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/1/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/1/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/2/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/2/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/3/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/3/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/4/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/4/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/5/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/5/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/6/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/6/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/7/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/7/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/8/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/8/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/9/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/9/website) [<img src="https://opencollective.com/excalidraw/tiers/sponsors/10/avatar.svg?avatarHeight=120"/>](https://opencollective.com/excalidraw/tiers/sponsors/10/website)
+| 服务 | 地址 |
+|------|------|
+| 前端画布 | http://localhost:3001 |
+| MCP 端点 | http://localhost:8555/mcp |
+| WebSocket | ws://localhost:8555/ws |
+| API 状态 | http://localhost:8555/ |
 
-<a href="https://opencollective.com/excalidraw#category-CONTRIBUTE" target="_blank"><img src="https://opencollective.com/excalidraw/tiers/backers.svg?avatarHeight=32"/></a>
+---
 
-Last but not least, we're thankful to these companies for offering their services for free:
+## 🔧 配置 AI 客户端
 
-[![Vercel](./.github/assets/vercel.svg)](https://vercel.com) [![Sentry](./.github/assets/sentry.svg)](https://sentry.io) [![Crowdin](./.github/assets/crowdin.svg)](https://crowdin.com)
+XSDraw 通过 MCP 协议与 AI 客户端通信，支持任何兼容 MCP 的 AI 模型和客户端。
+
+### 支持的 AI 模型
+
+- ✅ **GLM-5**（智谱 AI）
+- ✅ **Claude**（Anthropic）
+- ✅ **GPT 系列**（OpenAI）
+- ✅ **Gemini**（Google）
+- ✅ 其他支持 MCP 的模型
+
+### 支持的客户端
+
+- ✅ **Cherry Studio**（推荐）
+- ✅ **Claude Desktop**
+- ✅ 其他支持 MCP 的客户端
+
+### Cherry Studio 配置
+
+详细配置步骤请参考：[Cherry Studio 配置指南](./CHERRY_STUDIO_CONFIG.md)
+
+**快速配置（Stdio 模式）：**
+
+```json
+{
+  "mcpServers": {
+    "xsdraw": {
+      "command": "/opt/homebrew/bin/python3.11",
+      "args": ["/path/to/xsdraw/server/mcp_stdio.py"]
+    }
+  }
+}
+```
+
+**快速配置（HTTP 模式）：**
+
+```json
+{
+  "mcpServers": {
+    "xsdraw": {
+      "type": "streamable-http",
+      "url": "http://localhost:8555/mcp/"
+    }
+  }
+}
+```
+
+---
+
+## 🛠️ MCP 工具列表
+
+### 创建类工具
+
+| 工具名 | 描述 |
+|--------|------|
+| `create_mermaid_diagram` | 从 Mermaid 语法创建图表 |
+| `create_architecture_diagram` | 创建架构图（节点 + 连接） |
+| `create_flowchart` | 创建流程图 |
+| `add_shape` | 添加形状（矩形、椭圆、菱形等） |
+| `add_text` | 添加文本元素 |
+| `add_arrow` | 添加箭头/连接线 |
+
+### 读取类工具
+
+| 工具名 | 描述 |
+|--------|------|
+| `get_canvas_elements` | 获取画布上所有元素信息 |
+| `check_canvas` | 检查画布健康状态（重叠、溢出等） |
+| `export_canvas` | 导出画布内容（summary/json/mermaid） |
+| `export_image` | 将画布导出为图片（PNG/JPG，返回 base64） |
+
+### 修改类工具
+
+| 工具名 | 描述 |
+|--------|------|
+| `update_element` | 更新元素属性（文本、颜色、大小等） |
+| `delete_elements` | 删除指定元素 |
+| `move_element` | 移动元素位置 |
+| `resize_element` | 调整元素大小 |
+| `set_element_style` | 设置元素样式 |
+
+### 布局类工具
+
+| 工具名 | 描述 |
+|--------|------|
+| `auto_layout` | 自动布局画布元素 |
+| `clear_canvas_tool` | 清空画布 |
+
+---
+
+## 💬 使用示例
+
+### 创建 Mermaid 流程图
+
+```
+用户: 请在画布上创建一个用户登录流程图：
+
+flowchart TD
+    A[用户访问] --> B{已登录?}
+    B -->|是| C[进入首页]
+    B -->|否| D[显示登录页]
+    D --> E[输入账号密码]
+    E --> F{验证成功?}
+    F -->|是| C
+    F -->|否| G[显示错误]
+    G --> E
+
+AI: [自动调用 create_mermaid_diagram 工具]
+✅ 图表已显示在画布上！
+```
+
+### 创建架构图
+
+```
+用户: 请创建一个三层架构图，包含：前端、API 网关、数据库
+
+AI: [自动调用 create_architecture_diagram 工具]
+✅ 架构图已创建！
+```
+
+### 修改元素
+
+```
+用户: 把画布上的"用户访问"改成"访客入口"，并改成蓝色
+
+AI: [先调用 get_canvas_elements 获取元素 ID，再调用 update_element]
+✅ 已更新元素！
+```
+
+---
+
+## 📚 文档
+
+- [Cherry Studio 配置指南](./CHERRY_STUDIO_CONFIG.md) - 完整的 Cherry Studio 配置和故障排查
+- [MCP 工具 API 参考](./docs/MCP_API_REFERENCE.md) - 所有 MCP 工具的详细说明
+- [REST API 文档](./docs/REST_API.md) - 后端 REST API 接口
+- [Excalidraw 原生 API](./docs/EXCALIDRAW_API.md) - Excalidraw 组件的原生 API
+
+---
+
+## 🏗️ 技术架构
+
+```
+┌─────────────────┐     MCP      ┌─────────────────┐
+│   AI 助手       │ ◄──────────► │   MCP Server    │
+│ (Cherry Studio) │   HTTP/Stdio │   (Python)      │
+└─────────────────┘              └────────┬────────┘
+                                          │ WebSocket
+                                          ▼
+                                 ┌─────────────────┐
+                                 │   前端画布      │
+                                 │  (Excalidraw)   │
+                                 └─────────────────┘
+```
+
+### 核心组件
+
+- **MCP Server** (`mcp_server.py`): FastMCP + Streamable HTTP，对接 AI 客户端
+- **WebSocket Bridge**: 实时通信，将 MCP 指令转发到前端画布
+- **Excalidraw Frontend**: React 应用，渲染和编辑图表
+
+---
+
+## 🛠️ 项目结构
+
+```
+xsdraw/
+├── excalidraw-app/          # 前端应用
+│   ├── api-bridge/          # WebSocket 桥接层
+│   │   └── ApiBridge.tsx    # 核心桥接组件
+│   └── ...
+├── server/                   # 后端服务
+│   ├── mcp_server.py        # HTTP MCP 服务器
+│   ├── mcp_stdio.py         # Stdio MCP 服务器
+│   ├── app.py               # REST API + WebSocket
+│   └── requirements.txt     # Python 依赖
+├── docs/                     # 文档目录
+│   ├── REST_API.md          # REST API 文档
+│   └── EXCALIDRAW_API.md    # Excalidraw 原生 API
+├── start_mcp.sh             # 启动脚本
+├── stop_mcp.sh              # 停止脚本
+└── CHERRY_STUDIO_CONFIG.md  # Cherry Studio 配置指南
+```
+
+---
+
+## 🧪 开发命令
+
+```bash
+# 类型检查
+yarn test:typecheck
+
+# 运行测试
+yarn test:update
+
+# 代码格式化
+yarn fix
+
+# 启动开发服务器
+yarn start
+```
+
+---
+
+## ❓ 常见问题
+
+### Q: 前端显示"WebSocket 未连接"
+
+确保后端服务已启动：
+```bash
+curl http://localhost:8555/
+```
+
+### Q: Mermaid 图表不显示
+
+1. 刷新浏览器页面
+2. 检查浏览器 Console 是否有错误
+3. 确认 Mermaid 语法正确
+
+### Q: MCP 工具调用失败
+
+1. 确认前端画布页面已打开 (http://localhost:3001)
+2. 检查后端日志：`tail -f .logs/mcp_server.log`
+3. 重启服务：`./stop_mcp.sh && ./start_mcp.sh`
+
+---
+
+## 📝 许可证
+
+MIT License
+
+Copyright (c) 2025 Miyang Tech (Zhuhai Hengqin) Co., Ltd.
+
+---
+
+## 🤝 参与贡献
+
+欢迎提交 Issue 和 Pull Request！
+
+GitHub: https://github.com/itshen/xsdraw
+
+---
+
+## 🙏 致谢
+
+本项目基于 [Excalidraw](https://github.com/excalidraw/excalidraw) 开发。
+VibeCoding 基模 - ChatGLM-5 

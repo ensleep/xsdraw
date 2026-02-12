@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "xsdraw": {
+      "url": "http://localhost:8555/mcp",
+      "description": "Excalidraw 画布 MCP 服务 - 创建架构图、流程图、Mermaid 图表",
+      "enabled": true
+    }
+  }
+}

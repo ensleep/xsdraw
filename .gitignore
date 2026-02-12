@@ -1,29 +1,72 @@
+# macOS
 .DS_Store
+.AppleDouble
+.LSOverride
+
+# IDE
+.idea
+.vscode
+.history
+.claude
+
+# Environment Variables
 .env.development.local
 .env.local
 .env.production.local
 .env.test.local
 .envrc
-.eslintcache
-.history
-.idea
-.vercel
-.vscode
-.yarn
+
+# Node.js / Yarn
+node_modules
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+.pnp.*
 *.log
 *.tgz
-build
-dist
-firebase
-logs
-node_modules
 npm-debug.log*
-package-lock.json
 yarn-debug.log*
 yarn-error.log*
-packages/excalidraw/types
-coverage
+.eslintcache
+package-lock.json
+
+# Build outputs
+build
+dist
 dev-dist
 html
+coverage
+packages/excalidraw/types
+
+# Deployment
+.vercel
+firebase
+
+# Logs
+logs
+.logs
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv
+pip-log.txt
+pip-delete-this-directory.txt
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+.eggs/
+
+# Misc
 meta*.json
-.claude

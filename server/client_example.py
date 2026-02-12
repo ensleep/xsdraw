@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """
-XSDraw Python 客户端示例
-通过 POST API 创建架构图和元素
+XSDraw Python 客户端示例 v2.0
+
+完整演示所有 API 功能：
+- 架构图（水平/垂直/网格布局）
+- 流程图（自动顺序连接）
+- 批量元素创建（形状、箭头、文本）
+- Mermaid 图表
+- 场景管理和导出
 
 使用方法：
-    python3 client_example.py
+    python3.11 client_example.py
 
 Copyright (c) 2025 Miyang Tech (Zhuhai Hengqin) Co., Ltd.
 """
@@ -12,330 +18,449 @@ Copyright (c) 2025 Miyang Tech (Zhuhai Hengqin) Co., Ltd.
 import requests
 import json
 import sys
+from typing import Dict, List, Optional
 
 
 class XSDrawClient:
-    """XSDraw API 客户端"""
+    """XSDraw API v2.0 客户端"""
     
-    def __init__(self, base_url: str = "http://localhost:8080"):
+    def __init__(self, base_url: str = "http://localhost:8555"):
         self.base_url = base_url
+        self.session = requests.Session()
     
-    def create_architecture(self, nodes: list, connections: list, 
-                            layout: str = "horizontal", clear: bool = True):
+    def _request(self, method: str, endpoint: str, **kwargs) -> Dict:
+        """统一请求处理"""
+        url = f"{self.base_url}{endpoint}"
+        try:
+            response = self.session.request(method, url, timeout=10, **kwargs)
+            response.raise_for_status()
+            if method == "DELETE" or response.headers.get("content-type", "").startswith("application/json"):
+                return response.json()
+            return {"success": True, "data": response.text}
+        except requests.exceptions.ConnectionError:
+            return {"success": False, "error": "无法连接到服务器"}
+        except requests.exceptions.HTTPError as e:
+            return {"success": False, "error": f"HTTP {e.response.status_code}"}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+    
+    # ========== 场景管理 ==========
+    
+    def get_scene(self) -> Dict:
+        """获取当前场景"""
+        return self._request("GET", "/api/scene")
+    
+    def clear_scene(self) -> Dict:
+        """清空场景"""
+        return self._request("DELETE", "/api/scene")
+    
+    # ========== 创建元素 ==========
+    
+    def create_elements(self, shapes: List[Dict] = None, 
+                       arrows: List[Dict] = None,
+                       texts: List[Dict] = None,
+                       clear: bool = False) -> Dict:
+        """
+        批量创建元素
+        
+        Args:
+            shapes: 形状列表 (rectangle, ellipse, diamond)
+            arrows: 箭头列表
+            texts: 文本列表
+            clear: 是否清空现有元素
+        """
+        return self._request("POST", "/api/elements", json={
+            "shapes": shapes or [],
+            "arrows": arrows or [],
+            "texts": texts or [],
+            "clearExisting": clear,
+        })
+    
+    def create_architecture(self, nodes: List[Dict], 
+                          connections: List[Dict] = None,
+                          layout: str = "horizontal",
+                          clear: bool = True) -> Dict:
         """
         创建架构图
         
         Args:
-            nodes: 节点列表，每个节点包含 name, type(可选，默认 rectangle)
-                   type 可选: rectangle, ellipse, diamond
-            connections: 连接列表，每个连接包含 from, to, label(可选)
-            layout: 布局方式 - horizontal, vertical, grid
+            nodes: 节点列表 [{"name": "名称", "type": "rectangle/ellipse/diamond"}]
+            connections: 连接列表 [{"from": "起点", "to": "终点", "label": "标签"}]
+            layout: horizontal | vertical | grid
             clear: 是否清空现有元素
         """
-        url = f"{self.base_url}/api/architecture"
-        
-        payload = {
+        return self._request("POST", "/api/architecture", json={
             "nodes": nodes,
-            "connections": connections,
+            "connections": connections or [],
             "layout": layout,
-            "clearExisting": clear
-        }
-        
-        try:
-            response = requests.post(url, json=payload, timeout=10)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.ConnectionError:
-            return {"success": False, "error": "无法连接到服务器"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+            "clearExisting": clear,
+        })
     
-    def create_elements(self, elements: list, clear: bool = False):
+    def create_flowchart(self, steps: List[Dict],
+                        sequential: bool = True,
+                        layout: str = "vertical",
+                        clear: bool = True) -> Dict:
         """
-        创建自定义元素
+        创建流程图
         
         Args:
-            elements: 元素列表
+            steps: 步骤列表 [{"name": "步骤名", "type": "rectangle/ellipse/diamond"}]
+            sequential: 是否按顺序自动连接
+            layout: vertical | horizontal
             clear: 是否清空现有元素
         """
-        url = f"{self.base_url}/api/elements"
+        return self._request("POST", "/api/flowchart", json={
+            "steps": steps,
+            "sequential": sequential,
+            "layout": layout,
+            "clearExisting": clear,
+        })
+    
+    def create_mermaid(self, definition: str, clear: bool = True) -> Dict:
+        """
+        Mermaid 语法创建图表
         
-        payload = {
-            "elements": elements,
-            "clearExisting": clear
-        }
-        
-        try:
-            response = requests.post(url, json=payload, timeout=10)
-            response.raise_for_status()
-            return response.json()
-        except requests.exceptions.ConnectionError:
-            return {"success": False, "error": "无法连接到服务器"}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        Args:
+            definition: Mermaid 语法定义
+            clear: 是否清空现有元素
+        """
+        return self._request("POST", "/api/mermaid", json={
+            "definition": definition,
+            "clearExisting": clear,
+        })
     
-    def get_scene(self):
-        """获取当前场景"""
-        url = f"{self.base_url}/api/scene"
-        try:
-            response = requests.get(url, timeout=10)
-            response.raise_for_status()
-            return response.json()
-        except Exception as e:
-            return {"error": str(e)}
+    # ========== 导出 ==========
     
-    def clear_scene(self):
-        """清空场景"""
-        url = f"{self.base_url}/api/scene"
-        try:
-            response = requests.delete(url, timeout=10)
-            response.raise_for_status()
-            return response.json()
-        except Exception as e:
-            return {"error": str(e)}
-    
-    def export_json(self):
+    def export_json(self, filename: str = "scene.json") -> bool:
         """导出为 JSON"""
-        url = f"{self.base_url}/api/export"
-        try:
-            response = requests.post(url, json={"format": "json"}, timeout=30)
-            response.raise_for_status()
-            return response.text
-        except Exception as e:
-            return None
+        result = self._request("POST", "/api/export", json={"format": "json"})
+        if result.get("success") and result.get("data"):
+            with open(filename, "w", encoding="utf-8") as f:
+                f.write(result["data"])
+            return True
+        return False
+    
+    def export_excalidraw(self, filename: str = "scene.excalidraw") -> bool:
+        """导出为 Excalidraw 文件"""
+        result = self._request("POST", "/api/export", json={"format": "excalidraw"})
+        if result.get("success") and result.get("data"):
+            with open(filename, "w", encoding="utf-8") as f:
+                f.write(result["data"])
+            return True
+        return False
 
 
 # ========== 示例函数 ==========
 
-def example_simple():
-    """示例：简单三层架构"""
-    print("\n" + "="*50)
-    print("示例 1: 简单三层架构")
-    print("="*50)
-    
-    client = XSDrawClient()
-    
+def print_section(title: str):
+    """打印分隔标题"""
+    print(f"\n{'='*60}")
+    print(f"  {title}")
+    print(f"{'='*60}\n")
+
+
+def print_result(result: Dict):
+    """打印结果"""
+    if result.get("success"):
+        print(f"✅ {result.get('message', '成功')}")
+        if "elements_count" in result:
+            print(f"   元素数: {result['elements_count']}")
+    else:
+        print(f"❌ 错误: {result.get('error', '未知错误')}")
+
+
+def example_architecture_horizontal(client: XSDrawClient):
+    """示例 1: 三层架构（水平布局）"""
+    print_section("示例 1: 三层架构 (水平布局)")
     result = client.create_architecture(
         nodes=[
-            {"name": "前端", "type": "ellipse"},
-            {"name": "后端 API", "type": "rectangle"},
-            {"name": "数据库", "type": "diamond"},
+            {"name": "前端", "type": "rectangle"},
+            {"name": "API 网关", "type": "rectangle"},
+            {"name": "数据库", "type": "ellipse"},
         ],
         connections=[
-            {"from": "前端", "to": "后端 API", "label": "HTTP"},
-            {"from": "后端 API", "to": "数据库", "label": "SQL"},
+            {"from": "前端", "to": "API 网关", "label": "HTTP"},
+            {"from": "API 网关", "to": "数据库", "label": "SQL"},
         ],
-        layout="horizontal"
+        layout="horizontal",
     )
-    
-    if result.get("success"):
-        print(f"✅ {result['message']}")
-        print(f"   元素数量: {result['elements_count']}")
-    else:
-        print(f"❌ 错误: {result.get('error', result)}")
+    print_result(result)
 
 
-def example_microservices():
-    """示例：微服务架构"""
-    print("\n" + "="*50)
-    print("示例 2: 微服务架构")
-    print("="*50)
-    
-    client = XSDrawClient()
-    
+def example_flowchart_vertical(client: XSDrawClient):
+    """示例 2: 流程图（垂直布局）"""
+    print_section("示例 2: 业务流程图 (垂直布局)")
+    result = client.create_flowchart(
+        steps=[
+            {"name": "开始", "type": "ellipse"},
+            {"name": "输入数据", "type": "rectangle"},
+            {"name": "数据验证", "type": "diamond"},
+            {"name": "处理数据", "type": "rectangle"},
+            {"name": "保存结果", "type": "rectangle"},
+            {"name": "结束", "type": "ellipse"},
+        ],
+        sequential=True,
+        layout="vertical",
+    )
+    print_result(result)
+
+
+def example_microservices_grid(client: XSDrawClient):
+    """示例 3: 微服务架构（网格布局）"""
+    print_section("示例 3: 微服务架构 (网格布局)")
     result = client.create_architecture(
         nodes=[
-            {"name": "客户端", "type": "ellipse"},
+            {"name": "用户端", "type": "ellipse"},
             {"name": "API 网关", "type": "rectangle"},
             {"name": "用户服务", "type": "rectangle"},
             {"name": "订单服务", "type": "rectangle"},
-            {"name": "MySQL", "type": "diamond"},
-            {"name": "Redis", "type": "diamond"},
+            {"name": "支付服务", "type": "rectangle"},
+            {"name": "消息队列", "type": "diamond"},
+            {"name": "MySQL", "type": "ellipse"},
+            {"name": "Redis", "type": "ellipse"},
         ],
         connections=[
-            {"from": "客户端", "to": "API 网关"},
+            {"from": "用户端", "to": "API 网关"},
             {"from": "API 网关", "to": "用户服务"},
             {"from": "API 网关", "to": "订单服务"},
+            {"from": "API 网关", "to": "支付服务"},
+            {"from": "订单服务", "to": "消息队列", "label": "MQ"},
             {"from": "用户服务", "to": "MySQL"},
             {"from": "订单服务", "to": "MySQL"},
-            {"from": "订单服务", "to": "Redis", "label": "缓存"},
+            {"from": "支付服务", "to": "MySQL"},
+            {"from": "用户服务", "to": "Redis", "label": "缓存"},
         ],
-        layout="grid"
+        layout="grid",
     )
-    
-    if result.get("success"):
-        print(f"✅ {result['message']}")
-    else:
-        print(f"❌ 错误: {result.get('error', result)}")
+    print_result(result)
 
 
-def example_custom_elements():
-    """示例：自定义元素"""
-    print("\n" + "="*50)
-    print("示例 3: 自定义元素")
-    print("="*50)
-    
-    client = XSDrawClient()
-    
+def example_custom_elements(client: XSDrawClient):
+    """示例 4: 批量创建自定义元素"""
+    print_section("示例 4: 批量创建自定义元素")
     result = client.create_elements(
-        elements=[
-            # 红色矩形
+        shapes=[
             {
                 "type": "rectangle",
                 "position": {"x": 100, "y": 100},
                 "size": {"width": 200, "height": 100},
+                "label": "重要模块",
                 "style": {
                     "strokeColor": "#ff6b6b",
-                    "backgroundColor": "#ffe0e0"
-                }
+                    "backgroundColor": "#ffe0e0",
+                    "strokeWidth": 2,
+                },
             },
-            # 绿色椭圆
             {
-                "type": "ellipse",
-                "position": {"x": 350, "y": 100},
-                "size": {"width": 150, "height": 100},
+                "type": "diamond",
+                "position": {"x": 400, "y": 100},
+                "size": {"width": 150, "height": 150},
+                "label": "决策点",
                 "style": {
-                    "strokeColor": "#51cf66",
-                    "backgroundColor": "#d3f9d8"
-                }
-            },
-            # 文本
-            {
-                "type": "text",
-                "position": {"x": 150, "y": 250},
-                "text": {
-                    "text": "Hello XSDraw!",
-                    "fontSize": 24
-                }
+                    "strokeColor": "#4c6ef5",
+                    "backgroundColor": "#dbe4ff",
+                },
             },
         ],
-        clear=True
+        arrows=[
+            {
+                "start": {"x": 300, "y": 150},
+                "end": {"x": 400, "y": 175},
+                "label": "流转",
+                "options": {
+                    "endArrowhead": "triangle",
+                    "elbowed": True,
+                },
+            },
+        ],
+        texts=[
+            {
+                "position": {"x": 150, "y": 50},
+                "text": "系统架构示意图",
+                "fontSize": 28,
+                "strokeColor": "#1e1e1e",
+            },
+        ],
+        clear=True,
     )
+    print_result(result)
+
+
+def example_mermaid(client: XSDrawClient):
+    """示例 5: Mermaid 语法创建图表"""
+    print_section("示例 5: Mermaid 图表")
     
+    mermaid_def = """graph TD
+    A[开始] --> B{是否登录?}
+    B -->|是| C[显示主页]
+    B -->|否| D[显示登录页]
+    C --> E[处理业务]
+    D --> F[用户登录]
+    E --> G[结束]
+    F --> C"""
+    
+    result = client.create_mermaid(mermaid_def)
     if result.get("success"):
-        print(f"✅ {result['message']}")
+        print(f"✅ {result.get('message', '成功')}")
+        print(f"   {result.get('hint', '')}")
     else:
-        print(f"❌ 错误: {result.get('error', result)}")
+        print(f"❌ 错误: {result.get('error', '未知错误')}")
 
 
-def example_vertical():
-    """示例：垂直流程图"""
-    print("\n" + "="*50)
-    print("示例 4: 垂直流程图")
-    print("="*50)
-    
-    client = XSDrawClient()
-    
+def example_bidirectional_flow(client: XSDrawClient):
+    """示例 6: 双向连接架构"""
+    print_section("示例 6: 双向连接示例")
     result = client.create_architecture(
         nodes=[
-            {"name": "用户请求", "type": "ellipse"},
-            {"name": "负载均衡", "type": "diamond"},
-            {"name": "Web 服务器", "type": "rectangle"},
-            {"name": "数据库", "type": "diamond"},
+            {"name": "前端", "type": "rectangle"},
+            {"name": "后端", "type": "rectangle"},
+            {"name": "数据库", "type": "ellipse"},
         ],
         connections=[
-            {"from": "用户请求", "to": "负载均衡"},
-            {"from": "负载均衡", "to": "Web 服务器"},
-            {"from": "Web 服务器", "to": "数据库"},
+            {"from": "前端", "to": "后端", "label": "请求", "bidirectional": True},
+            {"from": "后端", "to": "数据库", "label": "读写", "bidirectional": True},
         ],
-        layout="vertical"
+        layout="horizontal",
     )
-    
-    if result.get("success"):
-        print(f"✅ {result['message']}")
+    print_result(result)
+
+
+def show_scene_info(client: XSDrawClient):
+    """显示场景信息"""
+    print_section("当前场景信息")
+    scene = client.get_scene()
+    if "error" not in scene:
+        print(f"✅ 场景版本: {scene.get('version', 0)}")
+        print(f"   元素数量: {len(scene.get('elements', []))}")
+        print(f"   背景颜色: {scene.get('appState', {}).get('viewBackgroundColor', '#ffffff')}")
+        
+        # 统计元素类型
+        elements = scene.get('elements', [])
+        types = {}
+        for elem in elements:
+            elem_type = elem.get('type', 'unknown')
+            types[elem_type] = types.get(elem_type, 0) + 1
+        
+        if types:
+            print("\n   元素类型分布:")
+            for elem_type, count in sorted(types.items()):
+                print(f"     - {elem_type}: {count}")
     else:
-        print(f"❌ 错误: {result.get('error', result)}")
+        print(f"❌ 错误: {scene.get('error')}")
 
 
-def main():
-    """主函数"""
-    print("")
-    print("╔════════════════════════════════════════════╗")
-    print("║       XSDraw Python 客户端示例             ║")
-    print("╚════════════════════════════════════════════╝")
+def export_scene(client: XSDrawClient):
+    """导出场景"""
+    print_section("导出场景")
+    print("选择导出格式:")
+    print("  1. JSON (.json)")
+    print("  2. Excalidraw (.excalidraw)")
+    choice = input("请选择 (1-2): ").strip()
     
-    # 检测服务器端口
-    ports_to_try = [8080, 8000, 8001, 8168]
-    server_url = None
+    if choice == "1":
+        if client.export_json("scene.json"):
+            print("✅ 已导出到 scene.json")
+        else:
+            print("❌ 导出失败")
+    elif choice == "2":
+        if client.export_excalidraw("scene.excalidraw"):
+            print("✅ 已导出到 scene.excalidraw")
+        else:
+            print("❌ 导出失败")
+    else:
+        print("无效选项")
+
+
+def detect_server():
+    """检测服务器端口"""
+    ports = [8555, 8080, 8000]
     
-    for port in ports_to_try:
+    for port in ports:
         try:
             response = requests.get(f"http://localhost:{port}/", timeout=1)
             if response.status_code == 200:
-                server_url = f"http://localhost:{port}"
-                break
+                return f"http://localhost:{port}"
         except:
             continue
     
-    if not server_url:
-        # 尝试从日志获取
-        import subprocess
-        try:
-            result = subprocess.run(
-                ["grep", "-o", "localhost:[0-9]*", "/tmp/xsdraw-server.log"],
-                capture_output=True, text=True
-            )
-            if result.stdout:
-                port = result.stdout.strip().split(":")[-1]
-                server_url = f"http://localhost:{port}"
-        except:
-            pass
+    return None
+
+
+def main():
+    """主函数 - 交互式菜单"""
+    
+    print("\n" + "="*60)
+    print("  XSDraw Python 客户端 v2.0")
+    print("="*60)
+    
+    # 检测服务器
+    server_url = detect_server()
     
     if server_url:
-        print(f"✅ 已连接到服务器: {server_url}")
-        client = XSDrawClient(server_url)
+        print(f"\n✅ 已连接到服务器: {server_url}\n")
     else:
-        print("⚠️ 未检测到运行中的服务器")
-        print("   请先运行: ./start.sh")
-        print("")
-        server_url = input("请输入服务器地址 (回车使用默认 localhost:8080): ").strip()
+        print("\n⚠️  未检测到运行中的服务器")
+        print("   请先启动后端: cd server && python3.11 app.py\n")
+        server_url = input("请输入服务器地址 (回车使用 http://localhost:8555): ").strip()
         if not server_url:
-            server_url = "http://localhost:8080"
-        client = XSDrawClient(server_url)
+            server_url = "http://localhost:8555"
+        print()
+    
+    client = XSDrawClient(server_url)
     
     while True:
-        print("\n" + "-"*50)
+        print("-"*60)
         print("选择示例:")
-        print("  1. 简单三层架构")
-        print("  2. 微服务架构")
-        print("  3. 自定义元素")
-        print("  4. 垂直流程图")
-        print("  5. 清空画布")
-        print("  6. 查看当前场景")
-        print("  7. 导出 JSON")
+        print("  1. 三层架构 (水平布局)")
+        print("  2. 业务流程图 (垂直布局)")
+        print("  3. 微服务架构 (网格布局)")
+        print("  4. 批量自定义元素")
+        print("  5. Mermaid 图表")
+        print("  6. 双向连接示例")
+        print("  ---")
+        print("  7. 查看场景信息")
+        print("  8. 清空画布")
+        print("  9. 导出场景")
         print("  0. 退出")
-        print("-"*50)
+        print("-"*60)
         
-        choice = input("请输入选项 (0-7): ").strip()
+        choice = input("请输入选项 (0-9): ").strip()
         
         if choice == "1":
-            example_simple()
+            example_architecture_horizontal(client)
         elif choice == "2":
-            example_microservices()
+            example_flowchart_vertical(client)
         elif choice == "3":
-            example_custom_elements()
+            example_microservices_grid(client)
         elif choice == "4":
-            example_vertical()
+            example_custom_elements(client)
         elif choice == "5":
-            result = client.clear_scene()
-            print(f"✅ {result.get('message', '已清空')}")
+            example_mermaid(client)
         elif choice == "6":
-            scene = client.get_scene()
-            print(f"当前元素数量: {len(scene.get('elements', []))}")
+            example_bidirectional_flow(client)
         elif choice == "7":
-            data = client.export_json()
-            if data:
-                print("✅ JSON 导出成功，已保存到 scene.excalidraw")
-                with open("scene.excalidraw", "w", encoding="utf-8") as f:
-                    f.write(data)
-            else:
-                print("❌ 导出失败")
+            show_scene_info(client)
+        elif choice == "8":
+            result = client.clear_scene()
+            print(f"✅ {result.get('message', '场景已清空')}")
+        elif choice == "9":
+            export_scene(client)
         elif choice == "0":
-            print("再见! 👋")
+            print("\n👋 再见！\n")
             break
         else:
-            print("无效选项，请重新选择")
+            print("❌ 无效选项，请重新选择")
+        
+        if choice != "0":
+            input("\n按 Enter 继续...")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n\n👋 已退出\n")
+        sys.exit(0)
+    except Exception as e:
+        print(f"\n❌ 发生错误: {e}\n")
+        sys.exit(1)

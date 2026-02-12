@@ -1,27 +1,24 @@
 """
 XSDraw API Server - 后端 API 服务
-提供 REST API 和 WebSocket 实时通信
 
 功能：
-1. REST API - POST 请求创建/更新画布元素
+1. REST API - 创建/更新画布元素（完整 Excalidraw 格式）
 2. WebSocket - 双向实时同步（前端编辑 + API 修改）
-3. 导出功能 - PNG / SVG / JSON
+3. 导出功能 - JSON / Excalidraw 文件
 
 Copyright (c) 2025 Miyang Tech (Zhuhai Hengqin) Co., Ltd.
 """
 
 import json
 import uuid
-import asyncio
-import io
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import Response
+from pydantic import BaseModel, Field, ConfigDict
 
 
 # ========== 数据模型 ==========
@@ -39,60 +36,99 @@ class Size(BaseModel):
 
 
 class Style(BaseModel):
-    """元素样式"""
+    """元素样式 - 默认为最佳架构图样式"""
     strokeColor: str = "#1e1e1e"
     backgroundColor: str = "transparent"
-    fillStyle: str = "solid"
-    strokeWidth: int = 2
-    strokeStyle: str = "solid"
-    roughness: int = 1
+    fillStyle: Literal["solid", "hachure", "cross-hatch"] = "solid"
+    strokeWidth: int = 1  # 最细线条
+    strokeStyle: Literal["solid", "dashed", "dotted"] = "solid"
+    roughness: int = 0  # 0=最平滑（architect模式）
     opacity: int = 100
 
 
 class TextOptions(BaseModel):
     """文本选项"""
-    text: str = ""
+    text: str
     fontSize: int = 20
-    fontFamily: int = 1
-    textAlign: str = "center"
+    fontFamily: int = 6  # 默认使用清晰字体
+    textAlign: Literal["left", "center", "right"] = "center"
+    verticalAlign: Literal["top", "middle"] = "middle"
 
 
-class CreateElementRequest(BaseModel):
-    """创建单个元素请求"""
-    type: str = Field(..., description="元素类型: rectangle, ellipse, diamond, arrow, line, text")
-    position: Position = Position()
+class ArrowOptions(BaseModel):
+    """箭头选项"""
+    startArrowhead: Optional[Literal["arrow", "bar", "dot", "triangle"]] = None
+    endArrowhead: Literal["arrow", "bar", "dot", "triangle"] = "triangle"
+    elbowed: bool = True  # 双折角
+
+
+class CreateShapeRequest(BaseModel):
+    """创建形状请求"""
+    type: Literal["rectangle", "ellipse", "diamond"]
+    position: Position
     size: Size = Size()
     style: Style = Style()
-    text: Optional[TextOptions] = None
+    label: Optional[str] = None
+
+
+class CreateArrowRequest(BaseModel):
+    """创建箭头请求"""
+    start: Position
+    end: Position
+    style: Style = Style()
+    options: ArrowOptions = ArrowOptions()
+    label: Optional[str] = None
+    startElementId: Optional[str] = None  # 绑定到起始元素
+    endElementId: Optional[str] = None  # 绑定到结束元素
+
+
+class CreateTextRequest(BaseModel):
+    """创建文本请求"""
+    position: Position
+    text: str
+    fontSize: int = 20
+    fontFamily: int = 6
+    strokeColor: str = "#1e1e1e"
 
 
 class CreateElementsRequest(BaseModel):
     """批量创建元素请求"""
-    elements: List[CreateElementRequest]
+    shapes: List[CreateShapeRequest] = []
+    arrows: List[CreateArrowRequest] = []
+    texts: List[CreateTextRequest] = []
     clearExisting: bool = False
 
 
 class NodeItem(BaseModel):
     """架构图节点"""
     name: str
-    type: str = "rectangle"  # rectangle, ellipse, diamond
+    type: Literal["rectangle", "ellipse", "diamond"] = "rectangle"
+    style: Optional[Style] = None
 
 
 class ConnectionItem(BaseModel):
     """架构图连接"""
-    from_node: str = Field(..., alias="from", description="起始节点名称")
-    to: str = Field(..., description="目标节点名称")
+    model_config = ConfigDict(populate_by_name=True)
+    
+    from_node: str = Field(..., alias="from")
+    to: str
     label: Optional[str] = None
-
-    class Config:
-        populate_by_name = True
+    bidirectional: bool = False  # 是否双向箭头
 
 
 class CreateArchitectureRequest(BaseModel):
     """创建架构图请求"""
     nodes: List[NodeItem]
     connections: List[ConnectionItem] = []
-    layout: str = "horizontal"  # horizontal, vertical, grid
+    layout: Literal["horizontal", "vertical", "grid"] = "horizontal"
+    clearExisting: bool = True
+
+
+class CreateFlowchartRequest(BaseModel):
+    """创建流程图请求"""
+    steps: List[NodeItem]  # 步骤节点
+    sequential: bool = True  # 是否按顺序自动连接
+    layout: Literal["horizontal", "vertical"] = "vertical"
     clearExisting: bool = True
 
 
@@ -104,10 +140,7 @@ class CreateMermaidRequest(BaseModel):
 
 class ExportRequest(BaseModel):
     """导出请求"""
-    format: str = "png"  # png, svg, json
-    scale: int = 2
-    background: bool = True
-    darkMode: bool = False
+    format: Literal["json", "excalidraw"] = "json"
 
 
 # ========== 全局状态 ==========
@@ -123,25 +156,31 @@ class SceneState:
             "scrollY": 0,
         }
         self.version: int = 0
-    
+
     def update_elements(self, elements: List[Dict], source: str = "api"):
         """更新元素"""
         self.elements = elements
         self.version += 1
         print(f"[Scene] 元素已更新，来源: {source}，版本: {self.version}，元素数: {len(elements)}")
-    
+
+    def add_elements(self, new_elements: List[Dict], source: str = "api"):
+        """添加元素"""
+        self.elements.extend(new_elements)
+        self.version += 1
+        print(f"[Scene] 添加 {len(new_elements)} 个元素，来源: {source}，版本: {self.version}")
+
     def clear(self):
         """清空场景"""
         self.elements = []
         self.version += 1
         print(f"[Scene] 场景已清空，版本: {self.version}")
-    
+
     def to_dict(self) -> Dict:
         """转换为字典"""
         return {
             "elements": self.elements,
             "appState": self.appState,
-            "version": self.version
+            "version": self.version,
         }
 
 
@@ -149,282 +188,362 @@ class ConnectionManager:
     """WebSocket 连接管理器"""
     def __init__(self):
         self.active_connections: List[WebSocket] = []
-    
+
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
         self.active_connections.append(websocket)
-        print(f"[WebSocket] 新连接，当前连接数: {len(self.active_connections)}")
-    
+        print(f"[WS] 新连接，当前连接数: {len(self.active_connections)}")
+
     def disconnect(self, websocket: WebSocket):
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
-        print(f"[WebSocket] 断开连接，当前连接数: {len(self.active_connections)}")
-    
+        print(f"[WS] 断开，当前连接数: {len(self.active_connections)}")
+
     async def broadcast(self, message: dict, exclude: WebSocket = None):
-        """广播消息到所有连接（排除指定的）"""
-        for connection in self.active_connections:
-            if connection != exclude:
+        """广播消息到所有连接"""
+        disconnected = []
+        for conn in self.active_connections:
+            if conn != exclude:
                 try:
-                    await connection.send_json(message)
+                    await conn.send_json(message)
                 except Exception as e:
-                    print(f"[WebSocket] 发送失败: {e}")
-    
+                    print(f"[WS] 发送失败: {e}")
+                    disconnected.append(conn)
+        for conn in disconnected:
+            self.disconnect(conn)
+
     async def send_to(self, websocket: WebSocket, message: dict):
         """发送消息到指定连接"""
         try:
             await websocket.send_json(message)
         except Exception as e:
-            print(f"[WebSocket] 发送失败: {e}")
+            print(f"[WS] 发送失败: {e}")
 
 
-# 全局实例
 scene_state = SceneState()
 connection_manager = ConnectionManager()
 
 
-# ========== 元素生成工具 ==========
+# ========== 元素生成工具函数 ==========
 
-def generate_id() -> str:
+def gen_id() -> str:
     """生成元素 ID"""
     return str(uuid.uuid4()).replace("-", "")[:20]
 
 
-def create_base_element(element_type: str, x: float, y: float, 
-                        width: float, height: float, **kwargs) -> Dict:
-    """创建基础元素"""
-    element_id = generate_id()
-    timestamp = int(datetime.now().timestamp() * 1000)
+def make_shape(shape_type: str, x: float, y: float,
+               width: float, height: float,
+               label_text: Optional[str] = None,
+               style: Optional[Style] = None,
+               **kw) -> Dict:
+    """
+    创建形状 skeleton（使用 label 属性，由前端自动处理文本容器）
     
-    element = {
-        "type": element_type,
-        "id": element_id,
-        "version": 1,
-        "versionNonce": 1,
-        "isDeleted": False,
-        "fillStyle": kwargs.get("fillStyle", "solid"),
-        "strokeWidth": kwargs.get("strokeWidth", 2),
-        "strokeStyle": kwargs.get("strokeStyle", "solid"),
-        "roughness": kwargs.get("roughness", 1),
-        "opacity": kwargs.get("opacity", 100),
-        "angle": 0,
+    返回 skeleton 对象，前端会通过 convertToExcalidrawElements 自动：
+    - 生成完整的 Excalidraw 元素
+    - 正确计算文本容器位置和尺寸（中文字符也准确）
+    - 自动绑定文本到容器
+    """
+    shape_id = kw.pop("id", gen_id())
+    st = style or Style()
+    
+    # Skeleton 格式（最小化）
+    skeleton = {
+        "type": shape_type,
+        "id": shape_id,
         "x": x,
         "y": y,
-        "strokeColor": kwargs.get("strokeColor", "#1e1e1e"),
-        "backgroundColor": kwargs.get("backgroundColor", "transparent"),
         "width": width,
         "height": height,
-        "seed": 1,
+        "strokeColor": st.strokeColor,
+        "backgroundColor": st.backgroundColor,
+        "fillStyle": st.fillStyle,
+        "strokeWidth": st.strokeWidth,
+        "strokeStyle": st.strokeStyle,
+        "roughness": st.roughness,
+        "opacity": st.opacity,
+        "roundness": {"type": 3} if shape_type in ["rectangle", "diamond"] else None,
+    }
+    
+    # 使用 skeleton 的 label 属性，让前端自动处理文本容器
+    if label_text:
+        skeleton["label"] = {
+            "text": label_text,
+            "fontSize": 20,
+        }
+    
+    return skeleton
+
+
+def make_arrow(x: float, y: float,
+               width: float, height: float,
+               start_id: Optional[str] = None,
+               end_id: Optional[str] = None,
+               label_text: Optional[str] = None,
+               style: Optional[Style] = None,
+               options: Optional[ArrowOptions] = None,
+               **kw) -> Dict:
+    """
+    创建箭头元素（完整 Excalidraw 格式）
+    
+    默认样式：最细线条、最平滑、双折角、三角形箭头
+    """
+    timestamp = int(datetime.now().timestamp() * 1000)
+    arrow_id = kw.pop("id", gen_id())
+    
+    st = style or Style()
+    opts = options or ArrowOptions()
+    
+    arrow = {
+        "type": "arrow",
+        "id": arrow_id,
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "angle": 0,
+        "strokeColor": st.strokeColor,
+        "backgroundColor": "transparent",
+        "fillStyle": "solid",
+        "strokeWidth": st.strokeWidth,
+        "strokeStyle": st.strokeStyle,
+        "roughness": st.roughness,
+        "opacity": st.opacity,
         "groupIds": [],
         "frameId": None,
-        "roundness": {"type": 3} if element_type == "rectangle" else None,
+        "index": kw.pop("index", "a0"),
+        "roundness": None,
+        "seed": int(timestamp % 2147483647),
+        "version": 1,
+        "versionNonce": int(timestamp % 2147483647),
+        "isDeleted": False,
         "boundElements": None,
         "updated": timestamp,
         "link": None,
         "locked": False,
+        "points": [[0, 0], [width, height]],
+        "lastCommittedPoint": None,
+        "startBinding": None,
+        "endBinding": None,
+        "startArrowhead": opts.startArrowhead,
+        "endArrowhead": opts.endArrowhead,
+        "elbowed": opts.elbowed,
+        "moveMidPointsWithElement": False,
     }
     
-    return element
-
-
-def create_text_element(x: float, y: float, text: str, 
-                        width: float = None, height: float = None, **kwargs) -> Dict:
-    """创建文本元素"""
-    element_id = generate_id()
-    timestamp = int(datetime.now().timestamp() * 1000)
-    font_size = kwargs.get("fontSize", 16)
+    # 绑定到元素
+    if start_id:
+        arrow["startBinding"] = {
+            "elementId": start_id,
+            "mode": "orbit",
+            "fixedPoint": [1.0, 0.5],
+        }
+    if end_id:
+        arrow["endBinding"] = {
+            "elementId": end_id,
+            "mode": "orbit",
+            "fixedPoint": [0.0, 0.5],
+        }
     
-    # 估算尺寸
-    estimated_width = width or max(len(text) * font_size * 0.6, 50)
-    estimated_height = height or font_size * 1.5
+    # 箭头标签
+    if label_text:
+        arrow["label"] = {"text": label_text, "fontSize": 12}
+    
+    return arrow
+
+
+def make_text(x: float, y: float, text: str,
+              fontSize: int = 20,
+              fontFamily: int = 6,
+              strokeColor: str = "#1e1e1e",
+              **kw) -> Dict:
+    """创建独立文本元素（完整 Excalidraw 格式）"""
+    timestamp = int(datetime.now().timestamp() * 1000)
+    text_id = kw.pop("id", gen_id())
     
     return {
         "type": "text",
-        "id": element_id,
-        "version": 1,
-        "versionNonce": 1,
-        "isDeleted": False,
-        "fillStyle": "solid",
-        "strokeWidth": 2,
-        "strokeStyle": "solid",
-        "roughness": 1,
-        "opacity": 100,
-        "angle": 0,
+        "id": text_id,
         "x": x,
         "y": y,
-        "strokeColor": kwargs.get("strokeColor", "#1e1e1e"),
+        "width": len(text) * fontSize * 0.6,
+        "height": fontSize * 1.25,
+        "angle": 0,
+        "strokeColor": strokeColor,
         "backgroundColor": "transparent",
-        "width": estimated_width,
-        "height": estimated_height,
-        "seed": 1,
+        "fillStyle": "solid",
+        "strokeWidth": 1,
+        "strokeStyle": "solid",
+        "roughness": 0,
+        "opacity": 100,
         "groupIds": [],
         "frameId": None,
+        "index": "a0",
         "roundness": None,
+        "seed": int(timestamp % 2147483647),
+        "version": 1,
+        "versionNonce": int(timestamp % 2147483647),
+        "isDeleted": False,
         "boundElements": None,
         "updated": timestamp,
         "link": None,
         "locked": False,
         "text": text,
-        "fontSize": font_size,
-        "fontFamily": kwargs.get("fontFamily", 1),
-        "textAlign": kwargs.get("textAlign", "center"),
-        "verticalAlign": "middle",
+        "fontSize": fontSize,
+        "fontFamily": fontFamily,
+        "textAlign": "left",
+        "verticalAlign": "top",
         "containerId": None,
         "originalText": text,
+        "autoResize": True,
         "lineHeight": 1.25,
     }
 
 
-def create_arrow_element(x1: float, y1: float, x2: float, y2: float, **kwargs) -> Dict:
-    """创建箭头元素"""
-    element_id = generate_id()
-    timestamp = int(datetime.now().timestamp() * 1000)
-    
-    # 计算边界框
-    min_x, max_x = min(x1, x2), max(x1, x2)
-    min_y, max_y = min(y1, y2), max(y1, y2)
-    
-    return {
-        "type": "arrow",
-        "id": element_id,
-        "version": 1,
-        "versionNonce": 1,
-        "isDeleted": False,
-        "fillStyle": "solid",
-        "strokeWidth": kwargs.get("strokeWidth", 2),
-        "strokeStyle": "solid",
-        "roughness": 1,
-        "opacity": 100,
-        "angle": 0,
-        "x": min_x,
-        "y": min_y,
-        "strokeColor": kwargs.get("strokeColor", "#1e1e1e"),
-        "backgroundColor": "transparent",
-        "width": max(max_x - min_x, 1),
-        "height": max(max_y - min_y, 1),
-        "seed": 1,
-        "groupIds": [],
-        "frameId": None,
-        "roundness": None,
-        "boundElements": None,
-        "updated": timestamp,
-        "link": None,
-        "locked": False,
-        "points": [[x1 - min_x, y1 - min_y], [x2 - min_x, y2 - min_y]],
-        "lastCommittedPoint": None,
-        "startBinding": None,
-        "endBinding": None,
-        "startArrowhead": None,
-        "endArrowhead": "arrow",
-        "elbowed": False,
-    }
-
-
-def generate_architecture_diagram(nodes: List[NodeItem], connections: List[ConnectionItem],
-                                   layout: str = "horizontal") -> List[Dict]:
+def build_architecture_elements(nodes: List[NodeItem],
+                                connections: List[ConnectionItem],
+                                layout: str = "horizontal") -> List[Dict]:
     """生成架构图元素"""
     elements = []
-    node_map = {}  # name -> {id, x, y, width, height, center}
-    
-    # 布局参数
-    node_width = 160
-    node_height = 70
-    spacing_x = 220
-    spacing_y = 130
-    start_x = 100
-    start_y = 100
-    
-    # 计算布局
+    id_map = {}
+
+    node_w, node_h = 160, 70
+    gap_x, gap_y = 220, 130
+    ox, oy = 100, 100
+
     total = len(nodes)
     if layout == "horizontal":
-        cols, rows = total, 1
+        cols = total
     elif layout == "vertical":
-        cols, rows = 1, total
+        cols = 1
     else:  # grid
         cols = max(1, int(total ** 0.5))
-        rows = (total + cols - 1) // cols
-    
+
     # 创建节点
     for i, node in enumerate(nodes):
         col = i % cols
         row = i // cols
-        x = start_x + col * spacing_x
-        y = start_y + row * spacing_y
+        x = ox + col * gap_x
+        y = oy + row * gap_y
+        nid = f"node_{i}_{gen_id()[:8]}"
         
-        # 根据类型创建形状
-        if node.type == "ellipse":
-            shape = create_base_element("ellipse", x, y, node_width, node_height)
-        elif node.type == "diamond":
-            shape = create_base_element("diamond", x, y, node_width, node_height)
-        else:
-            shape = create_base_element("rectangle", x, y, node_width, node_height)
-        
-        elements.append(shape)
-        
-        # 创建文本标签
-        text = create_text_element(
-            x + node_width / 2 - len(node.name) * 4,
-            y + node_height / 2 - 8,
-            node.name,
-            fontSize=14
+        node_skeleton = make_shape(
+            node.type, x, y, node_w, node_h,
+            label_text=node.name,
+            style=node.style,
+            id=nid
         )
-        elements.append(text)
-        
-        node_map[node.name] = {
-            "id": shape["id"],
-            "x": x, "y": y,
-            "width": node_width,
-            "height": node_height,
-            "center_x": x + node_width / 2,
-            "center_y": y + node_height / 2,
-        }
-    
+        elements.append(node_skeleton)  # skeleton 单个对象
+        id_map[node.name] = nid
+
     # 创建连接箭头
     for conn in connections:
-        from_name = conn.from_node
-        to_name = conn.to
-        
-        if from_name not in node_map or to_name not in node_map:
+        src = conn.from_node
+        dst = conn.to
+        if src not in id_map or dst not in id_map:
+            print(f"[Warn] 跳过连接: {src} -> {dst}")
             continue
         
-        from_node = node_map[from_name]
-        to_node = node_map[to_name]
+        # 计算箭头位置
+        src_idx = [n.name for n in nodes].index(src)
+        dst_idx = [n.name for n in nodes].index(dst)
         
-        # 计算箭头端点
-        dx = to_node["center_x"] - from_node["center_x"]
-        dy = to_node["center_y"] - from_node["center_y"]
+        src_col = src_idx % cols
+        src_row = src_idx // cols
+        dst_col = dst_idx % cols
+        dst_row = dst_idx // cols
         
-        # 根据方向调整端点到元素边缘
-        if abs(dx) > abs(dy):
-            # 水平方向
-            if dx > 0:
-                x1 = from_node["x"] + from_node["width"]
-                x2 = to_node["x"]
-            else:
-                x1 = from_node["x"]
-                x2 = to_node["x"] + to_node["width"]
-            y1 = from_node["center_y"]
-            y2 = to_node["center_y"]
-        else:
-            # 垂直方向
-            if dy > 0:
-                y1 = from_node["y"] + from_node["height"]
-                y2 = to_node["y"]
-            else:
-                y1 = from_node["y"]
-                y2 = to_node["y"] + to_node["height"]
-            x1 = from_node["center_x"]
-            x2 = to_node["center_x"]
+        src_x = ox + src_col * gap_x + node_w
+        src_y = oy + src_row * gap_y + node_h / 2
+        dst_x = ox + dst_col * gap_x
+        dst_y = oy + dst_row * gap_y + node_h / 2
         
-        arrow = create_arrow_element(x1, y1, x2, y2)
+        arrow_options = ArrowOptions(
+            startArrowhead="triangle" if conn.bidirectional else None,
+            endArrowhead="triangle"
+        )
+        
+        arrow = make_arrow(
+            x=src_x, y=src_y,
+            width=dst_x - src_x,
+            height=dst_y - src_y,
+            start_id=id_map[src],
+            end_id=id_map[dst],
+            label_text=conn.label,
+            options=arrow_options,
+        )
+        
+        # skeleton 不需要手动更新 boundElements（前端会自动处理）
         elements.append(arrow)
+
+    return elements
+
+
+def build_flowchart_elements(steps: List[NodeItem],
+                             sequential: bool = True,
+                             layout: str = "vertical") -> List[Dict]:
+    """生成流程图元素"""
+    elements = []
+    id_map = {}
+
+    node_w, node_h = 160, 70
+    gap_x, gap_y = 220, 130
+    ox, oy = 100, 100
+
+    # 创建步骤节点
+    for i, step in enumerate(steps):
+        if layout == "vertical":
+            x = ox
+            y = oy + i * gap_y
+        else:  # horizontal
+            x = ox + i * gap_x
+            y = oy
         
-        # 连接标签
-        if conn.label:
-            mid_x = (x1 + x2) / 2
-            mid_y = (y1 + y2) / 2 - 15
-            label_elem = create_text_element(mid_x, mid_y, conn.label, fontSize=11)
-            elements.append(label_elem)
-    
+        step_id = f"step_{i}_{gen_id()[:8]}"
+        
+        step_skeleton = make_shape(
+            step.type, x, y, node_w, node_h,
+            label_text=step.name,
+            style=step.style,
+            id=step_id
+        )
+        elements.append(step_skeleton)  # skeleton 单个对象
+        id_map[step.name] = step_id
+
+    # 顺序连接
+    if sequential and len(steps) > 1:
+        for i in range(len(steps) - 1):
+            src_name = steps[i].name
+            dst_name = steps[i + 1].name
+            
+            if layout == "vertical":
+                src_x = ox + node_w / 2
+                src_y = oy + i * gap_y + node_h
+                dst_x = ox + node_w / 2
+                dst_y = oy + (i + 1) * gap_y
+            else:
+                src_x = ox + (i + 1) * node_w + i * (gap_x - node_w)
+                src_y = oy + node_h / 2
+                dst_x = ox + (i + 1) * gap_x
+                dst_y = oy + node_h / 2
+            
+            arrow = make_arrow(
+                x=src_x, y=src_y,
+                width=dst_x - src_x,
+                height=dst_y - src_y,
+                start_id=id_map[src_name],
+                end_id=id_map[dst_name],
+            )
+            
+            # 更新 boundElements
+            for elem in elements:
+                if elem["id"] == id_map[src_name]:
+                    elem["boundElements"].append({"id": arrow["id"], "type": "arrow"})
+                elif elem["id"] == id_map[dst_name]:
+                    elem["boundElements"].append({"id": arrow["id"], "type": "arrow"})
+            
+            elements.append(arrow)
+
     return elements
 
 
@@ -432,19 +551,19 @@ def generate_architecture_diagram(nodes: List[NodeItem], connections: List[Conne
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("[Server] XSDraw API Server 启动中...")
+    """应用生命周期管理"""
+    print("[Server] XSDraw API Server 启动")
     yield
-    print("[Server] XSDraw API Server 关闭中...")
+    print("[Server] XSDraw API Server 关闭")
 
 
 app = FastAPI(
     title="XSDraw API",
-    description="Excalidraw 画布 API 服务 - 支持双向同步",
-    version="1.0.0",
+    description="Excalidraw 画布 API 服务 - 支持双向实时同步",
+    version="2.0.0",
     lifespan=lifespan
 )
 
-# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -461,16 +580,27 @@ async def root():
     """API 根路径"""
     return {
         "name": "XSDraw API Server",
-        "version": "1.0.0",
+        "version": "2.0.0",
+        "description": "Excalidraw 画布 API 服务",
         "endpoints": {
-            "GET /": "API 信息",
-            "GET /api/scene": "获取当前场景",
-            "DELETE /api/scene": "清空场景",
-            "POST /api/elements": "创建元素",
-            "POST /api/architecture": "创建架构图",
-            "POST /api/export": "导出画布",
-            "WebSocket /ws": "WebSocket 双向同步",
-        }
+            "scene": {
+                "GET /api/scene": "获取当前场景",
+                "DELETE /api/scene": "清空场景",
+            },
+            "elements": {
+                "POST /api/elements": "批量创建元素（形状、箭头、文本）",
+                "POST /api/architecture": "创建架构图",
+                "POST /api/flowchart": "创建流程图",
+                "POST /api/mermaid": "Mermaid 语法创建图表",
+            },
+            "export": {
+                "POST /api/export": "导出场景（JSON/Excalidraw）",
+            },
+            "realtime": {
+                "WS /ws": "WebSocket 双向同步",
+            },
+        },
+        "docs": "/docs",
     }
 
 
@@ -484,120 +614,162 @@ async def get_scene():
 async def clear_scene():
     """清空场景"""
     scene_state.clear()
-    
-    # 广播清空消息
     await connection_manager.broadcast({
         "type": "scene_clear",
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now().isoformat(),
     })
-    
     return {"success": True, "message": "场景已清空"}
 
 
 @app.post("/api/elements")
 async def create_elements(request: CreateElementsRequest):
-    """创建元素"""
+    """
+    批量创建元素
+    
+    支持同时创建：
+    - 形状（rectangle, ellipse, diamond）
+    - 箭头（带绑定支持）
+    - 独立文本
+    """
     elements = []
     
-    if request.clearExisting:
-        scene_state.elements = []
+    # 创建形状
+    for shape_req in request.shapes:
+        shape_elements = make_shape(
+            shape_req.type,
+            shape_req.position.x,
+            shape_req.position.y,
+            shape_req.size.width,
+            shape_req.size.height,
+            label_text=shape_req.label,
+            style=shape_req.style,
+        )
+        elements.extend(shape_elements)
     
-    for item in request.elements:
-        x, y = item.position.x, item.position.y
-        w, h = item.size.width, item.size.height
-        style = item.style
-        
-        if item.type == "text":
-            if not item.text or not item.text.text:
-                continue
-            elem = create_text_element(
-                x, y, item.text.text,
-                width=w, height=h,
-                fontSize=item.text.fontSize,
-                fontFamily=item.text.fontFamily,
-                textAlign=item.text.textAlign,
-                strokeColor=style.strokeColor
-            )
-        elif item.type == "arrow":
-            elem = create_arrow_element(x, y, x + w, y + h,
-                                        strokeColor=style.strokeColor,
-                                        strokeWidth=style.strokeWidth)
-        elif item.type == "line":
-            elem = create_arrow_element(x, y, x + w, y + h,
-                                        strokeColor=style.strokeColor,
-                                        strokeWidth=style.strokeWidth)
-            elem["type"] = "line"
-        else:
-            elem = create_base_element(
-                item.type, x, y, w, h,
-                strokeColor=style.strokeColor,
-                backgroundColor=style.backgroundColor,
-                fillStyle=style.fillStyle,
-                strokeWidth=style.strokeWidth,
-                opacity=style.opacity
-            )
-        
-        elements.append(elem)
+    # 创建箭头
+    for arrow_req in request.arrows:
+        arrow_width = arrow_req.end.x - arrow_req.start.x
+        arrow_height = arrow_req.end.y - arrow_req.start.y
+        arrow = make_arrow(
+            x=arrow_req.start.x,
+            y=arrow_req.start.y,
+            width=arrow_width,
+            height=arrow_height,
+            start_id=arrow_req.startElementId,
+            end_id=arrow_req.endElementId,
+            label_text=arrow_req.label,
+            style=arrow_req.style,
+            options=arrow_req.options,
+        )
+        elements.append(arrow)
     
-    # 更新场景
-    new_elements = scene_state.elements + elements
-    scene_state.update_elements(new_elements, "api")
+    # 创建文本
+    for text_req in request.texts:
+        text_elem = make_text(
+            text_req.position.x,
+            text_req.position.y,
+            text_req.text,
+            fontSize=text_req.fontSize,
+            fontFamily=text_req.fontFamily,
+            strokeColor=text_req.strokeColor,
+        )
+        elements.append(text_elem)
     
-    # 广播更新
+    if not elements:
+        raise HTTPException(status_code=400, detail="没有有效的元素")
+    
+    print(f"[API] /api/elements => {len(elements)} 元素")
+    
+    # 广播到前端（使用 skeleton 格式）
     await connection_manager.broadcast({
-        "type": "scene_update",
-        "elements": new_elements,
+        "type": "scene_update_skeleton",
+        "elements": elements,
+        "clearExisting": request.clearExisting,
         "source": "api",
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now().isoformat(),
     })
     
     return {
         "success": True,
         "message": f"成功创建 {len(elements)} 个元素",
-        "elements_count": len(elements)
+        "elements": elements,
+        "elements_count": len(elements),
     }
 
 
 @app.post("/api/architecture")
 async def create_architecture(request: CreateArchitectureRequest):
-    """创建架构图"""
-    if request.clearExisting:
-        scene_state.clear()
+    """
+    创建架构图
     
-    # 生成架构图
-    elements = generate_architecture_diagram(
+    自动布局节点并连接，支持：
+    - horizontal: 水平布局
+    - vertical: 垂直布局
+    - grid: 网格布局
+    """
+    elements = build_architecture_elements(
         request.nodes,
         request.connections,
         request.layout
     )
     
-    # 更新场景
-    new_elements = scene_state.elements + elements
-    scene_state.update_elements(new_elements, "api")
+    print(f"[API] /api/architecture => {len(elements)} 元素")
     
-    # 广播更新
     await connection_manager.broadcast({
-        "type": "scene_update",
-        "elements": new_elements,
+        "type": "scene_update_skeleton",
+        "elements": elements,
+        "clearExisting": request.clearExisting,
         "source": "api",
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now().isoformat(),
     })
     
     return {
         "success": True,
-        "message": f"成功创建架构图",
-        "elements_count": len(elements)
+        "message": f"架构图已创建（{len(request.nodes)} 节点，{len(request.connections)} 连接）",
+        "elements": elements,
+        "elements_count": len(elements),
+    }
+
+
+@app.post("/api/flowchart")
+async def create_flowchart(request: CreateFlowchartRequest):
+    """
+    创建流程图
+    
+    自动按顺序连接步骤节点
+    """
+    elements = build_flowchart_elements(
+        request.steps,
+        request.sequential,
+        request.layout
+    )
+    
+    print(f"[API] /api/flowchart => {len(elements)} 元素")
+    
+    await connection_manager.broadcast({
+        "type": "scene_update_skeleton",
+        "elements": elements,
+        "clearExisting": request.clearExisting,
+        "source": "api",
+        "timestamp": datetime.now().isoformat(),
+    })
+    
+    return {
+        "success": True,
+        "message": f"流程图已创建（{len(request.steps)} 步骤）",
+        "elements": elements,
+        "elements_count": len(elements),
     }
 
 
 @app.post("/api/mermaid")
 async def create_mermaid(request: CreateMermaidRequest):
     """
-    通过 Mermaid 语法创建图表
+    Mermaid 语法创建图表
     
-    Mermaid 会被发送到前端解析，生成正确绑定的元素。
+    由前端解析 Mermaid 定义并渲染，自动绑定元素
     
-    示例:
+    示例：
     ```
     graph LR
         A[用户] --> B[服务器]
@@ -607,112 +779,58 @@ async def create_mermaid(request: CreateMermaidRequest):
     if not request.definition or not request.definition.strip():
         raise HTTPException(status_code=400, detail="Mermaid 定义不能为空")
     
-    # 广播 Mermaid 消息到前端，让前端解析
+    print(f"[API] /api/mermaid => 发送到前端")
+    
     await connection_manager.broadcast({
         "type": "mermaid_parse",
         "definition": request.definition,
         "clearExisting": request.clearExisting,
         "source": "api",
-        "timestamp": datetime.now().isoformat()
+        "timestamp": datetime.now().isoformat(),
     })
     
     return {
         "success": True,
         "message": "Mermaid 定义已发送到前端解析",
-        "hint": "请在前端画布查看结果"
+        "hint": "请在前端画布查看结果",
     }
 
 
 @app.post("/api/export")
 async def export_scene(request: ExportRequest):
-    """导出画布"""
+    """
+    导出场景
+    
+    支持格式：
+    - json: 纯 JSON 格式
+    - excalidraw: Excalidraw 文件格式（.excalidraw）
+    """
     if not scene_state.elements:
         raise HTTPException(status_code=400, detail="画布为空，无法导出")
     
+    data = {
+        "type": "excalidraw",
+        "version": 2,
+        "source": "xsdraw-api",
+        "elements": scene_state.elements,
+        "appState": scene_state.appState,
+        "files": {},
+    }
+    
     if request.format == "json":
-        # 导出 JSON
-        data = {
-            "type": "excalidraw",
-            "version": 2,
-            "source": "xsdraw-api",
-            "elements": scene_state.elements,
-            "appState": scene_state.appState,
-        }
         return Response(
             content=json.dumps(data, ensure_ascii=False, indent=2),
             media_type="application/json",
-            headers={"Content-Disposition": "attachment; filename=scene.excalidraw"}
+            headers={"Content-Disposition": "attachment; filename=scene.json"},
         )
-    
-    elif request.format == "svg":
-        # 导出 SVG（简化版）
-        svg_content = generate_svg(scene_state.elements, request)
+    elif request.format == "excalidraw":
         return Response(
-            content=svg_content,
-            media_type="image/svg+xml",
-            headers={"Content-Disposition": "attachment; filename=scene.svg"}
+            content=json.dumps(data, ensure_ascii=False, indent=2),
+            media_type="application/json",
+            headers={"Content-Disposition": "attachment; filename=scene.excalidraw"},
         )
     
-    elif request.format == "png":
-        # 导出 PNG（返回提示，需要前端生成）
-        return {
-            "success": False,
-            "message": "PNG 导出需要在前端执行，请在前端使用导出功能",
-            "hint": "可以使用 /api/export?format=svg 导出 SVG"
-        }
-    
-    else:
-        raise HTTPException(status_code=400, detail=f"不支持的格式: {request.format}")
-
-
-def generate_svg(elements: List[Dict], options: ExportRequest) -> str:
-    """生成 SVG"""
-    # 计算边界
-    min_x = min(e.get("x", 0) for e in elements)
-    min_y = min(e.get("y", 0) for e in elements)
-    max_x = max(e.get("x", 0) + e.get("width", 100) for e in elements)
-    max_y = max(e.get("y", 0) + e.get("height", 100) for e in elements)
-    
-    width = max_x - min_x + 40
-    height = max_y - min_y + 40
-    bg_color = "#1e1e1e" if options.darkMode else "#ffffff"
-    
-    svg_parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width * options.scale}" height="{height * options.scale}" viewBox="{min_x - 20} {min_y - 20} {width} {height}">',
-        f'<rect x="{min_x - 20}" y="{min_y - 20}" width="{width}" height="{height}" fill="{bg_color}"/>',
-    ]
-    
-    for elem in elements:
-        elem_type = elem.get("type")
-        x = elem.get("x", 0)
-        y = elem.get("y", 0)
-        w = elem.get("width", 100)
-        h = elem.get("height", 100)
-        stroke = elem.get("strokeColor", "#1e1e1e")
-        fill = elem.get("backgroundColor", "transparent")
-        
-        if elem_type == "rectangle":
-            svg_parts.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')
-        elif elem_type == "ellipse":
-            svg_parts.append(f'<ellipse cx="{x + w/2}" cy="{y + h/2}" rx="{w/2}" ry="{h/2}" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')
-        elif elem_type == "diamond":
-            points = f"{x + w/2},{y} {x + w},{y + h/2} {x + w/2},{y + h} {x},{y + h/2}"
-            svg_parts.append(f'<polygon points="{points}" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')
-        elif elem_type == "text":
-            text = elem.get("text", "")
-            font_size = elem.get("fontSize", 16)
-            svg_parts.append(f'<text x="{x}" y="{y + font_size}" fill="{stroke}" font-size="{font_size}">{text}</text>')
-        elif elem_type == "arrow":
-            points = elem.get("points", [[0, 0], [w, h]])
-            path = f"M {x + points[0][0]} {y + points[0][1]} L {x + points[1][0]} {y + points[1][1]}"
-            svg_parts.append(f'<path d="{path}" stroke="{stroke}" stroke-width="2" fill="none" marker-end="url(#arrowhead)"/>')
-        elif elem_type == "line":
-            points = elem.get("points", [[0, 0], [w, h]])
-            path = f"M {x + points[0][0]} {y + points[0][1]} L {x + points[1][0]} {y + points[1][1]}"
-            svg_parts.append(f'<path d="{path}" stroke="{stroke}" stroke-width="2" fill="none"/>')
-    
-    svg_parts.append('</svg>')
-    return '\n'.join(svg_parts)
+    raise HTTPException(status_code=400, detail=f"不支持的格式: {request.format}")
 
 
 # ========== WebSocket 端点 ==========
@@ -728,9 +846,10 @@ async def websocket_endpoint(websocket: WebSocket):
             "type": "init",
             "elements": scene_state.elements,
             "appState": scene_state.appState,
-            "version": scene_state.version
+            "version": scene_state.version,
         })
         
+        # 接收消息循环
         while True:
             data = await websocket.receive_json()
             msg_type = data.get("type")
@@ -742,7 +861,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 await connection_manager.send_to(websocket, {
                     "type": "scene",
                     "elements": scene_state.elements,
-                    "appState": scene_state.appState
+                    "appState": scene_state.appState,
                 })
             
             elif msg_type == "local_update":
@@ -750,18 +869,17 @@ async def websocket_endpoint(websocket: WebSocket):
                 elements = data.get("elements", [])
                 scene_state.update_elements(elements, "frontend")
                 
-                # 广播给其他客户端
                 await connection_manager.broadcast({
-                    "type": "scene_update",
+                    "type": "scene_update_skeleton",
                     "elements": elements,
                     "source": "frontend",
-                    "timestamp": datetime.now().isoformat()
+                    "timestamp": datetime.now().isoformat(),
                 }, exclude=websocket)
-            
+    
     except WebSocketDisconnect:
         connection_manager.disconnect(websocket)
     except Exception as e:
-        print(f"[WebSocket] 错误: {e}")
+        print(f"[WS] 错误: {e}")
         connection_manager.disconnect(websocket)
 
 
@@ -770,14 +888,13 @@ async def websocket_endpoint(websocket: WebSocket):
 if __name__ == "__main__":
     import uvicorn
     
-    # 固定端口 8555
     port = 8555
-    print(f"\n{'='*50}")
-    print(f"XSDraw API Server")
-    print(f"{'='*50}")
-    print(f"📍 服务地址:    http://localhost:{port}")
-    print(f"📖 API 文档:    http://localhost:{port}/docs")
-    print(f"🔌 WebSocket:   ws://localhost:{port}/ws")
-    print(f"{'='*50}\n")
+    print(f"\n{'=' * 60}")
+    print(f"  XSDraw API Server v2.0")
+    print(f"{'=' * 60}")
+    print(f"  服务地址:    http://localhost:{port}")
+    print(f"  API 文档:    http://localhost:{port}/docs")
+    print(f"  WebSocket:   ws://localhost:{port}/ws")
+    print(f"{'=' * 60}\n")
     
-    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=True)
+    uvicorn.run("app:app", host="0.0.0.0", port=port, reload=False)

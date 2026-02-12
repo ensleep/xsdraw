@@ -12,7 +12,10 @@
 
 import { useEffect, useRef, useCallback, useState } from "react";
 
-import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
+import {
+  convertToExcalidrawElements,
+  exportToBlob,
+} from "@excalidraw/excalidraw";
 
 export interface ApiBridgeProps {
   excalidrawAPI: any;
@@ -83,23 +86,126 @@ export const ApiBridge: React.FC<ApiBridgeProps> = ({
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  // 同步画布状态到后端（供远程更新后调用）
+  const syncCanvasToBackend = useCallback(() => {
+    if (!excalidrawAPI || wsRef.current?.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    const elements = excalidrawAPI.getSceneElements();
+    wsRef.current.send(
+      JSON.stringify({
+        type: "canvas_data",
+        requestId: "auto",
+        elements: elements.map((el: any) => ({
+          id: el.id,
+          type: el.type,
+          x: el.x,
+          y: el.y,
+          width: el.width,
+          height: el.height,
+          text: el.text || el.originalText,
+          strokeColor: el.strokeColor,
+          backgroundColor: el.backgroundColor,
+          startBinding: el.startBinding,
+          endBinding: el.endBinding,
+        })),
+        timestamp: Date.now(),
+      }),
+    );
+  }, [excalidrawAPI]);
+
+  // 辅助：应用远程更新到画布
+  const applyRemoteElements = useCallback(
+    (
+      newElements: readonly any[],
+      clearExisting: boolean,
+      scrollTo: boolean = true,
+    ) => {
+      if (!excalidrawAPI) {
+        return;
+      }
+
+      const currentElements = clearExisting
+        ? []
+        : excalidrawAPI.getSceneElements();
+
+      const allElements = [...currentElements, ...newElements];
+
+      isRemoteUpdateRef.current = true;
+      excalidrawAPI.updateScene({ elements: allElements });
+      lastSyncedRef.current = JSON.stringify(allElements);
+      onRemoteUpdateRef.current?.("api");
+
+      if (scrollTo && newElements.length > 0) {
+        excalidrawAPI.scrollToContent(newElements, {
+          fitToContent: true,
+        });
+      }
+
+      // 远程更新后，将最新画布状态同步回后端
+      setTimeout(() => {
+        isRemoteUpdateRef.current = false;
+        syncCanvasToBackend();
+      }, 300);
+    },
+    [excalidrawAPI, syncCanvasToBackend],
+  );
+
   // 处理消息
   const handleMessage = useCallback(
     async (data: any) => {
       switch (data.type) {
         case "init":
-        case "scene_update":
+          // 初始化场景
           isRemoteUpdateRef.current = true;
-
           if (data.elements && excalidrawAPI) {
             excalidrawAPI.updateScene({ elements: data.elements });
             lastSyncedRef.current = JSON.stringify(data.elements);
             onRemoteUpdateRef.current?.(data.source || "unknown");
           }
-
           setTimeout(() => {
             isRemoteUpdateRef.current = false;
-          }, 100);
+          }, 200);
+          break;
+
+        case "scene_update":
+          // 直接设置完整元素（支持 clearExisting）
+          isRemoteUpdateRef.current = true;
+          if (data.elements && excalidrawAPI) {
+            const currentElements = data.clearExisting
+              ? []
+              : excalidrawAPI.getSceneElements();
+            const allElements = [...currentElements, ...data.elements];
+
+            excalidrawAPI.updateScene({ elements: allElements });
+            lastSyncedRef.current = JSON.stringify(allElements);
+            onRemoteUpdateRef.current?.(data.source || "unknown");
+
+            // 自动聚焦到新元素
+            if (data.elements.length > 0) {
+              excalidrawAPI.scrollToContent(data.elements, {
+                fitToContent: true,
+              });
+            }
+          }
+          setTimeout(() => {
+            isRemoteUpdateRef.current = false;
+          }, 200);
+          break;
+
+        case "scene_update_skeleton":
+          // skeleton 格式：使用 convertToExcalidrawElements 转换
+          if (data.elements && excalidrawAPI) {
+            try {
+              const elements = convertToExcalidrawElements(data.elements, {
+                regenerateIds: false,
+              });
+              applyRemoteElements(elements, data.clearExisting ?? true, true);
+            } catch (e) {
+              // eslint-disable-next-line no-console
+              console.error("[ApiBridge] skeleton 转换失败:", e);
+            }
+          }
           break;
 
         case "scene_clear":
@@ -110,47 +216,232 @@ export const ApiBridge: React.FC<ApiBridgeProps> = ({
           }
           setTimeout(() => {
             isRemoteUpdateRef.current = false;
-          }, 100);
+          }, 200);
           break;
 
         case "mermaid_parse":
+        case "mermaid_create":
+          // eslint-disable-next-line no-console
+          console.log("[ApiBridge] 收到 Mermaid 请求:", data.type);
           if (data.definition && mermaidLib && excalidrawAPI) {
             try {
+              // eslint-disable-next-line no-console
+              console.log("[ApiBridge] 解析 Mermaid:", data.definition);
               const result = await mermaidLib.parseMermaidToExcalidraw(
                 data.definition,
+              );
+              // eslint-disable-next-line no-console
+              console.log(
+                "[ApiBridge] Mermaid 解析结果:",
+                result.elements?.length,
+                "个元素",
               );
               const elements = convertToExcalidrawElements(result.elements, {
                 regenerateIds: true,
               });
-
-              const currentElements = data.clearExisting
-                ? []
-                : excalidrawAPI.getSceneElements();
-
-              const newElements = [...currentElements, ...elements];
-
-              isRemoteUpdateRef.current = true;
-              excalidrawAPI.updateScene({ elements: newElements });
-              lastSyncedRef.current = JSON.stringify(newElements);
-
-              excalidrawAPI.scrollToContent(elements, {
-                fitToContent: true,
-              });
-
-              setTimeout(() => {
-                isRemoteUpdateRef.current = false;
-              }, 100);
-            } catch {
-              // Mermaid 解析失败
+              applyRemoteElements(elements, data.clearExisting ?? true, true);
+            } catch (e) {
+              // eslint-disable-next-line no-console
+              console.error("[ApiBridge] Mermaid 解析失败:", e);
             }
+          } else {
+            // eslint-disable-next-line no-console
+            console.warn("[ApiBridge] Mermaid 缺少依赖:", {
+              definition: !!data.definition,
+              mermaidLib: !!mermaidLib,
+              excalidrawAPI: !!excalidrawAPI,
+            });
           }
           break;
 
         case "pong":
           break;
+
+        case "get_canvas":
+          // 后端请求获取画布数据
+          if (excalidrawAPI && wsRef.current?.readyState === WebSocket.OPEN) {
+            const elements = excalidrawAPI.getSceneElements();
+            wsRef.current.send(
+              JSON.stringify({
+                type: "canvas_data",
+                requestId: data.requestId,
+                elements: elements.map((el: any) => ({
+                  id: el.id,
+                  type: el.type,
+                  x: el.x,
+                  y: el.y,
+                  width: el.width,
+                  height: el.height,
+                  // 文本内容
+                  text: el.text || el.originalText,
+                  // 样式
+                  strokeColor: el.strokeColor,
+                  backgroundColor: el.backgroundColor,
+                  // 箭头连接
+                  startBinding: el.startBinding,
+                  endBinding: el.endBinding,
+                })),
+                timestamp: Date.now(),
+              }),
+            );
+          }
+          break;
+
+        case "update_elements":
+          // 更新指定元素
+          if (data.updates && excalidrawAPI) {
+            isRemoteUpdateRef.current = true;
+            const currentElements = excalidrawAPI.getSceneElements();
+            const updatedElements = currentElements.map((el: any) => {
+              const update = data.updates.find((u: any) => u.id === el.id);
+              if (update) {
+                return { ...el, ...update.changes };
+              }
+              return el;
+            });
+            excalidrawAPI.updateScene({ elements: updatedElements });
+            lastSyncedRef.current = JSON.stringify(updatedElements);
+            onRemoteUpdateRef.current?.("api");
+            setTimeout(() => {
+              isRemoteUpdateRef.current = false;
+              syncCanvasToBackend();
+            }, 300);
+          }
+          break;
+
+        case "delete_elements":
+          // 删除指定元素
+          if (data.ids && excalidrawAPI) {
+            isRemoteUpdateRef.current = true;
+            const currentElements = excalidrawAPI.getSceneElements();
+            const idsToDelete = new Set(data.ids);
+            const remainingElements = currentElements.filter(
+              (el: any) => !idsToDelete.has(el.id),
+            );
+            excalidrawAPI.updateScene({ elements: remainingElements });
+            lastSyncedRef.current = JSON.stringify(remainingElements);
+            onRemoteUpdateRef.current?.("api");
+            setTimeout(() => {
+              isRemoteUpdateRef.current = false;
+              syncCanvasToBackend();
+            }, 300);
+          }
+          break;
+
+        case "add_elements":
+          // 追加元素（不清空画布）
+          if (data.elements && excalidrawAPI) {
+            try {
+              const newElements = data.skeleton
+                ? convertToExcalidrawElements(data.elements, {
+                    regenerateIds: false,
+                  })
+                : data.elements;
+              applyRemoteElements(newElements, false, data.scrollTo ?? true);
+            } catch (e) {
+              // eslint-disable-next-line no-console
+              console.error("[ApiBridge] 添加元素失败:", e);
+            }
+          }
+          break;
+
+        case "export_image":
+          // 导出画布为图片
+          // eslint-disable-next-line no-console
+          console.log("[ApiBridge] 收到导出图片请求:", data.requestId);
+          if (excalidrawAPI) {
+            try {
+              const elements = excalidrawAPI.getSceneElements();
+              const appState = excalidrawAPI.getAppState();
+              const files = excalidrawAPI.getFiles();
+              // eslint-disable-next-line no-console
+              console.log("[ApiBridge] 准备导出:", elements.length, "个元素");
+
+              if (elements.length === 0) {
+                // 画布为空
+                wsRef.current?.send(
+                  JSON.stringify({
+                    type: "export_image_result",
+                    requestId: data.requestId,
+                    success: false,
+                    error: "画布为空，没有可导出的内容",
+                  }),
+                );
+                break;
+              }
+
+              const format = data.format || "png";
+              const mimeType =
+                format === "jpg" || format === "jpeg"
+                  ? "image/jpeg"
+                  : "image/png";
+
+              // eslint-disable-next-line no-console
+              console.log("[ApiBridge] 开始导出 blob...", mimeType);
+              const blob = await exportToBlob({
+                elements,
+                appState: {
+                  ...appState,
+                  exportWithDarkMode: data.darkMode ?? false,
+                  exportBackground: data.background ?? true,
+                },
+                files,
+                mimeType,
+                quality: data.quality ?? 0.92,
+              });
+              // eslint-disable-next-line no-console
+              console.log("[ApiBridge] blob 导出成功:", blob.size, "bytes");
+
+              // 转换为 base64
+              const reader = new FileReader();
+              reader.onloadend = () => {
+                const base64 = reader.result as string;
+                // eslint-disable-next-line no-console
+                console.log(
+                  "[ApiBridge] base64 转换完成，发送结果...",
+                  base64.length,
+                );
+                wsRef.current?.send(
+                  JSON.stringify({
+                    type: "export_image_result",
+                    requestId: data.requestId,
+                    success: true,
+                    format,
+                    mimeType,
+                    base64,
+                    size: blob.size,
+                    elementCount: elements.length,
+                  }),
+                );
+              };
+              reader.onerror = () => {
+                wsRef.current?.send(
+                  JSON.stringify({
+                    type: "export_image_result",
+                    requestId: data.requestId,
+                    success: false,
+                    error: "图片编码失败",
+                  }),
+                );
+              };
+              reader.readAsDataURL(blob);
+            } catch (e) {
+              // eslint-disable-next-line no-console
+              console.error("[ApiBridge] 导出图片失败:", e);
+              wsRef.current?.send(
+                JSON.stringify({
+                  type: "export_image_result",
+                  requestId: data.requestId,
+                  success: false,
+                  error: e instanceof Error ? e.message : "导出失败",
+                }),
+              );
+            }
+          }
+          break;
       }
     },
-    [excalidrawAPI, mermaidLib],
+    [excalidrawAPI, mermaidLib, applyRemoteElements, syncCanvasToBackend],
   );
 
   // 连接 WebSocket
@@ -168,12 +459,13 @@ export const ApiBridge: React.FC<ApiBridgeProps> = ({
         onConnect?.();
       };
 
-      ws.onmessage = (event) => {
+      ws.onmessage = async (event) => {
         try {
           const data = JSON.parse(event.data);
-          handleMessage(data);
-        } catch {
-          // 消息解析失败
+          await handleMessage(data);
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.error("[ApiBridge] 消息处理失败:", e);
         }
       };
 
