@@ -145,6 +145,9 @@ import "./index.scss";
 import { ExcalidrawPlusPromoBanner } from "./components/ExcalidrawPlusPromoBanner";
 import { AppSidebar } from "./components/AppSidebar";
 
+// XSDraw API Bridge - 连接后端 API
+import ApiBridge from "./api-bridge/ApiBridge";
+
 import type { CollabAPI } from "./collab/Collab";
 
 polyfill();
@@ -913,6 +916,13 @@ const ExcalidrawWrapper = () => {
           }
         }}
       >
+        {/* XSDraw API Bridge - 连接后端 API 服务 */}
+        {/* 可通过环境变量 VITE_API_WS_URL 配置 WebSocket 地址 */}
+        <ApiBridge
+          excalidrawAPI={excalidrawAPI}
+          wsUrl={import.meta.env.VITE_API_WS_URL || "ws://localhost:8080/ws"}
+          enabled={true}
+        />
         <AppMainMenu
           onCollabDialogOpen={onCollabDialogOpen}
           isCollaborating={isCollaborating}
